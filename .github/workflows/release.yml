@@ -20,7 +20,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: ./build-deb.sh
       - uses: actions/upload-artifact@v4
-        with: { name: linux, path: dist/*.deb }
+        with:
+          name: linux
+          path: dist/*.deb
 
   windows:
     runs-on: windows-latest
@@ -34,14 +36,18 @@ jobs:
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" "/DVersion=$v" "/DSource=$pwd\target\release" packaging\windows\finch.iss
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/*.exe }
+        with:
+          name: windows
+          path: dist/*.exe
 
   mac:
     strategy:
       matrix:
         include:
-          - { os: macos-14, arch: arm64 }
-          - { os: macos-13, arch: x86_64 }
+          - os: macos-14
+            arch: arm64
+          - os: macos-13
+            arch: x86_64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +57,9 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           packaging/macos/make-app.sh target/release/finch-player "$v" ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
-        with: { name: mac-${{ matrix.arch }}, path: dist/*.dmg }
+        with:
+          name: mac-${{ matrix.arch }}
+          path: dist/*.dmg
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
@@ -59,7 +67,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
+        with:
+          path: out
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
