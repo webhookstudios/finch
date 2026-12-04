@@ -1,0 +1,4 @@
+# Dev-only: this PC lacks libasound2-dev, so a shim .pc points at the runtime libasound.so.2.
+# Remove once `sudo apt install libasound2-dev` is done. Not needed on Windows/Mac.
+[env]
+PKG_CONFIG_PATH = { value = ".devshim/lib/pkgconfig", relative = true }

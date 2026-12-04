@@ -1,0 +1,24 @@
+[package]
+name = "finch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Podcasts and internet radio"
+
+[[bin]]
+name = "finch-player"
+path = "src/main.rs"
+
+[dependencies]
+sedge-kit = { path = "../crates/sedge-kit" }
+finch-core = { path = "../crates/finch-core" }
+finch-audio = { path = "../crates/finch-audio" }
+egui.workspace = true
+eframe.workspace = true
+image.workspace = true
+souvlaki.workspace = true
+sha1_smol.workspace = true
+chrono.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"

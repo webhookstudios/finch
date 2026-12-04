@@ -1,0 +1,26 @@
+# Finch (Rust)
+
+The cross-platform rewrite of Finch — podcasts and internet radio for Linux, Windows and Mac.
+
+- `crates/sedge-kit` — the shared Sedge look for egui apps (themes from sedge-design's
+  themes.json, Young Serif + Public Sans, Phosphor icons, theme picker). Fireside's Rust
+  version is meant to use it too.
+- `crates/finch-core` — feeds, Apple podcast search/charts, Radio Browser, library + settings.
+  Reads and writes the same `library.json` / `settings.json` as Finch 1.x, with the same
+  episode ids, so existing libraries carry over.
+- `crates/finch-audio` — pure-Rust playback: symphonia decoding (MP3, AAC/M4A, Ogg Vorbis,
+  FLAC, WAV), cpal output, pitch-keeping speed change, streaming with Range seeks, ICY titles.
+- `app` — the egui app (binary `finch-player`).
+
+No GStreamer, mpv or other system media libraries are needed. On Linux the only runtime
+library is ALSA's `libasound2`, which every desktop already has.
+
+## Develop
+
+    cargo run -p finch
+
+Test without touching a real library: `FINCH_DATA_DIR`, `FINCH_CONFIG_DIR`, `FINCH_CACHE_DIR`.
+Screenshot mode: `FINCH_SHOT=<dir> FINCH_SHOT_PAGES="new,discover,radio,play:0,radio-play"`.
+
+`.cargo/config.toml` points pkg-config at `.devshim/` because this PC lacks `libasound2-dev`;
+delete both once that package is installed.
