@@ -145,6 +145,8 @@ pub struct UiState {
     pub add_feed: String,
     pub show_add_feed: bool,
     pub show_prefs: bool,
+    pub show_policies: bool,
+    pub policies_tab: crate::policies::Tab,
     /// Seek bar being dragged: the position under the pointer.
     pub scrub: Option<f64>,
     pub volume_shown: Option<Instant>,
@@ -208,6 +210,8 @@ impl FinchApp {
                 add_feed: String::new(),
                 show_add_feed: false,
                 show_prefs: false,
+                show_policies: false,
+                policies_tab: Default::default(),
                 scrub: None,
                 volume_shown: None,
             }),
@@ -756,6 +760,8 @@ impl FinchApp {
                     self.play_station(st);
                 }
             }
+        } else if step == "policies" {
+            self.ui.borrow_mut().show_policies = true;
         } else if let Some(t) = step.strip_prefix("theme:") {
             self.settings.borrow_mut().theme = t.to_string();
         } else if let Some(t) = step.strip_prefix("scheme:") {

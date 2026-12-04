@@ -180,6 +180,22 @@ fn sidebar(app: &FinchApp, ui: &mut Ui) {
     nav_item(app, ui, Page::Radio, icons::RADIO, "Browse Stations", 0);
     nav_item(app, ui, Page::Favorites, icons::STAR, "Favorites", 0);
     nav_item(app, ui, Page::Recent, icons::CLOCK_COUNTER_CLOCKWISE, "Recently Played", 0);
+
+    // A quiet link to the legal pages, tucked in the bottom-left corner.
+    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        ui.add_space(2.0);
+        let r = ui
+            .add(egui::Label::new(RichText::new("Policies").size(12.0).color(p.muted)).sense(Sense::click()))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text("Privacy, terms and credits");
+        if r.hovered() {
+            let y = r.rect.bottom() - 1.0;
+            ui.painter().hline(r.rect.x_range(), y, Stroke::new(1.0, p.muted));
+        }
+        if r.clicked() {
+            app.ui.borrow_mut().show_policies = true;
+        }
+    });
 }
 
 fn main_menu(app: &FinchApp, button: &egui::Response) {
@@ -1117,6 +1133,20 @@ fn dialogs(app: &FinchApp, ui: &mut Ui) {
         });
         if !open {
             app.ui.borrow_mut().show_add_feed = false;
+        }
+    }
+
+    let mut open = app.ui.borrow().show_policies;
+    if open {
+        egui::Window::new("Policies").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).open(&mut open).show(&ctx, |ui| {
+            let mut tab = app.ui.borrow().policies_tab;
+            if let Some(url) = crate::policies::show(ui, &mut tab) {
+                app.act(Action::OpenUrl(url));
+            }
+            app.ui.borrow_mut().policies_tab = tab;
+        });
+        if !open {
+            app.ui.borrow_mut().show_policies = false;
         }
     }
 

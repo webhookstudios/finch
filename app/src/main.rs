@@ -5,6 +5,7 @@
 mod app;
 mod art;
 mod media;
+mod policies;
 mod views;
 
 struct Shell(app::FinchApp, Option<Shots>);
