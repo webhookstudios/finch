@@ -41,24 +41,23 @@ jobs:
           path: dist/*.exe
 
   mac:
-    strategy:
-      matrix:
-        include:
-          - os: macos-14
-            arch: arm64
-          - os: macos-13
-            arch: x86_64
-    runs-on: ${{ matrix.os }}
+    # One universal app (Apple Silicon + Intel), built on the current Mac image.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release -p finch
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: |
+          cargo build --release -p finch --target aarch64-apple-darwin
+          cargo build --release -p finch --target x86_64-apple-darwin
+          lipo -create -output finch-player target/aarch64-apple-darwin/release/finch-player target/x86_64-apple-darwin/release/finch-player
       - run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          packaging/macos/make-app.sh target/release/finch-player "$v" ${{ matrix.arch }}
+          packaging/macos/make-app.sh finch-player "$v" universal
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-${{ matrix.arch }}
+          name: mac
           path: dist/*.dmg
 
   release:
