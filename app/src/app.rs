@@ -124,6 +124,8 @@ pub enum Action {
     Undo,
     Toast(String),
     SettingsChanged,
+    ImportOpml,
+    ExportOpml,
 }
 
 pub enum Msg {
@@ -136,6 +138,8 @@ pub enum Msg {
     Countries(Result<Vec<(String, String)>, String>),
     DlProgress(String, f32),
     DlDone(String, Result<std::path::PathBuf, String>),
+    Imported(Vec<Show>, usize),
+    Note(String),
 }
 
 /// Things the views edit directly (text fields, the open dialogs).
@@ -417,6 +421,28 @@ impl FinchApp {
             Msg::Stations(q, r) => {
                 if q == self.radio_query {
                     self.stations = r.map(Load::Ready).unwrap_or_else(Load::Failed);
+                }
+            }
+            Msg::Imported(shows, failed) => {
+                let n = shows.len();
+                for s in shows {
+                    self.lib.subscribe(s);
+                }
+                let mut text = match n {
+                    0 => "No new shows were in that list".to_string(),
+                    1 => "Added 1 show".to_string(),
+                    n => format!("Added {n} shows"),
+                };
+                if failed > 0 {
+                    text.push_str(&format!(" · {failed} couldn't be reached"));
+                }
+                self.toast(text, None);
+            }
+            Msg::Note(t) => {
+                if t.is_empty() {
+                    self.toast = None;
+                } else {
+                    self.toast(t, None);
                 }
             }
             Msg::Countries(r) => self.countries = r.map(Load::Ready).unwrap_or_else(Load::Failed),
@@ -736,6 +762,54 @@ impl FinchApp {
             }
             Action::Toast(t) => self.toast(t, None),
             Action::SettingsChanged => self.save_settings(),
+            Action::ImportOpml => {
+                let known: HashSet<String> = self.lib.podcasts.iter().map(|p| p.feed.clone()).collect();
+                self.spawn(move || {
+                    let picked = pollster::block_on(
+                        rfd::AsyncFileDialog::new().set_title("Import Subscriptions").add_filter("Subscription lists (OPML)", &["opml", "xml"]).pick_file(),
+                    );
+                    let Some(file) = picked else { return Msg::Note(String::new()) };
+                    let data = pollster::block_on(file.read());
+                    let feeds = match finch_core::feeds::read_opml(&data) {
+                        Ok(f) => f,
+                        Err(e) => return Msg::Note(e),
+                    };
+                    let todo: Vec<String> = feeds.into_iter().filter(|f| !known.contains(f)).collect();
+                    let results: Vec<Result<Show, String>> = std::thread::scope(|sc| {
+                        let chunks: Vec<_> = todo.chunks(todo.len().div_ceil(4).max(1)).collect();
+                        let handles: Vec<_> = chunks
+                            .into_iter()
+                            .map(|c| {
+                                sc.spawn(move || {
+                                    c.iter().map(|f| finch_core::net::fetch(f).and_then(|d| finch_core::feeds::parse(&d, f))).collect::<Vec<_>>()
+                                })
+                            })
+                            .collect();
+                        handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
+                    });
+                    let failed = results.iter().filter(|r| r.is_err()).count();
+                    Msg::Imported(results.into_iter().flatten().collect(), failed)
+                });
+                self.toast("Choose a subscription list to import…", None);
+            }
+            Action::ExportOpml => {
+                let shows: Vec<Show> = self.lib.shows().into_iter().map(|s| Show { episodes: Vec::new(), ..s.clone() }).collect();
+                self.spawn(move || {
+                    let picked = pollster::block_on(
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Export Subscriptions")
+                            .set_file_name("Finch subscriptions.opml")
+                            .add_filter("Subscription lists (OPML)", &["opml"])
+                            .save_file(),
+                    );
+                    let Some(file) = picked else { return Msg::Note(String::new()) };
+                    let refs: Vec<&Show> = shows.iter().collect();
+                    match pollster::block_on(file.write(finch_core::feeds::write_opml(&refs).as_bytes())) {
+                        Ok(()) => Msg::Note(format!("Exported {} shows", shows.len())),
+                        Err(e) => Msg::Note(format!("Couldn't save the list ({e})")),
+                    }
+                });
+            }
         }
     }
 

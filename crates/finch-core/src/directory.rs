@@ -122,8 +122,7 @@ pub fn stations(q: &StationQuery) -> Result<Vec<Station>, String> {
         .into_iter()
         .flatten()
         .map(station_of)
-        // Finch can't play playlist-style (HLS) streams yet.
-        .filter(|st| !st.url.is_empty() && !st.url.to_ascii_lowercase().contains(".m3u8"))
+        .filter(|st| !st.url.is_empty())
         .filter(|st| seen.insert((st.name.to_lowercase(), st.url.clone())))
         .collect())
 }

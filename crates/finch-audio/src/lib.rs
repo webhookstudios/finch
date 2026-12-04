@@ -4,6 +4,7 @@
 //! caller: opening addresses, decoding and seeking all happen on the decoding thread.
 
 mod dsp;
+mod hls;
 mod source;
 
 use std::collections::VecDeque;

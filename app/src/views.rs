@@ -212,6 +212,16 @@ fn main_menu(app: &FinchApp, button: &egui::Response) {
             app.ui.borrow_mut().show_add_feed = true;
             ui.close();
         }
+        if ui.button(format!("{}  Import Subscriptions…", icons::FILE_ARROW_DOWN)).clicked() {
+            app.act(Action::ImportOpml);
+            ui.close();
+        }
+        let none = app.lib.podcasts.is_empty();
+        if ui.add_enabled(!none, egui::Button::new(format!("{}  Export Subscriptions…", icons::FILE_ARROW_UP))).on_disabled_hover_text("Subscribe to a show first").clicked() {
+            app.act(Action::ExportOpml);
+            ui.close();
+        }
+        ui.separator();
         if ui.button(format!("{}  Preferences", icons::GEAR)).clicked() {
             app.ui.borrow_mut().show_prefs = true;
             ui.close();

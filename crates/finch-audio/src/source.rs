@@ -35,14 +35,20 @@ pub fn open(location: &str, live: bool, now_playing: NowPlaying) -> Result<Opene
         let file = std::fs::File::open(path).map_err(|e| format!("Couldn't open the file ({e})."))?;
         return Ok(Opened { source: Box::new(file), mime: String::new() });
     }
+    let hls = |url: &str| -> Result<Opened, String> {
+        let s = crate::hls::HlsStream::open(url)?;
+        let mime = if s.kind == "mp3" { "audio/mpeg" } else { "audio/aac" }.to_string();
+        Ok(Opened { source: Box::new(s), mime })
+    };
     if lower.split('?').next().unwrap_or("").ends_with(".m3u8") {
-        return Err("This station streams in a format Finch can't play yet.".into());
+        return hls(location);
     }
     if live {
         let stream = LiveStream::open(location, now_playing)?;
         let mime = stream.mime.clone();
         if mime.contains("mpegurl") {
-            return Err("This station streams in a format Finch can't play yet.".into());
+            drop(stream);
+            return hls(location);
         }
         return Ok(Opened { source: Box::new(stream), mime });
     }

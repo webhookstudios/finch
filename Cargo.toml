@@ -23,6 +23,8 @@ cpal = "0.18"
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 sha1_smol = "1"
 html-escape = "0.2"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+pollster = "0.4"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.release]

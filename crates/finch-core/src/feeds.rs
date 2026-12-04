@@ -287,4 +287,12 @@ mod tests {
         assert_eq!(s.episodes[1].size, 123);
         assert!(s.episodes[1].date > 1_700_000_000);
     }
+
+    #[test]
+    fn opml_round_trip() {
+        let a = Show { feed: "https://a/f?x=1&y=2".into(), title: "A & \"B\"".into(), ..Default::default() };
+        let b = Show { feed: "https://b/f".into(), title: "B".into(), ..Default::default() };
+        let text = write_opml(&[&a, &b]);
+        assert_eq!(read_opml(text.as_bytes()).unwrap(), vec![a.feed.clone(), b.feed.clone()]);
+    }
 }
