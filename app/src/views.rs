@@ -334,6 +334,10 @@ fn episode_menu(app: &FinchApp, ui: &mut Ui, ep: &Episode, with_show: Option<&Sh
         app.act(Action::DeleteDownload(ep.id.clone()));
         ui.close();
     }
+    if ep.is_video() && ui.button(format!("{}  Watch Video", icons::VIDEO_CAMERA)).clicked() {
+        app.act(Action::WatchVideo(ep.id.clone()));
+        ui.close();
+    }
     if ui.button(format!("{}  Episode Details", icons::INFO)).clicked() {
         app.act(Action::Go(Page::Episode(ep.id.clone())));
         ui.close();
@@ -370,6 +374,9 @@ fn episode_row(app: &FinchApp, ui: &mut Ui, show: &Show, ep: &Episode, show_name
             ui.spacing_mut().item_spacing.x = 6.0;
             if subscribed && app.lib.is_new(ep) {
                 kit::badge(ui, "New");
+            }
+            if ep.is_video() {
+                ui.label(RichText::new(icons::VIDEO_CAMERA).size(14.0).color(p.muted)).on_hover_text("Video episode: Finch plays its sound");
             }
             let mut bits = Vec::new();
             if show_name {
@@ -747,6 +754,9 @@ fn episode_page(app: &FinchApp, ui: &mut Ui, id: &str) {
                     };
                     if kit::suggested_button(ui, &label).clicked() {
                         app.act(Action::PlayEpisode(id.to_string()));
+                    }
+                    if ep.is_video() && ui.button(format!("{}  Watch Video", icons::VIDEO_CAMERA)).on_hover_text("Opens in your video player or browser").clicked() {
+                        app.act(Action::WatchVideo(id.to_string()));
                     }
                     if ui.button(format!("{}  Add to Up Next", icons::LIST_PLUS)).clicked() {
                         app.act(Action::Enqueue(id.to_string(), false));

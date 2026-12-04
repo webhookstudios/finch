@@ -6,7 +6,8 @@ fn main() {
     let mut p = finch_audio::Player::new();
     p.set_volume(0.0);
     p.load(url, if live { 0.0 } else { 120.0 }, live);
-    for i in 0..16 {
+    let n: usize = std::env::var("TRY_N").ok().and_then(|v| v.parse().ok()).unwrap_or(16);
+    for i in 0..n {
         std::thread::sleep(Duration::from_millis(500));
         if i == 6 && !live { p.set_speed(1.5); }
         if i == 10 && !live { p.seek(600.0); }

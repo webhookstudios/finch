@@ -125,6 +125,7 @@ pub enum Action {
     Toast(String),
     SettingsChanged,
     ImportOpml,
+    WatchVideo(String),
     ExportOpml,
 }
 
@@ -762,6 +763,17 @@ impl FinchApp {
             }
             Action::Toast(t) => self.toast(t, None),
             Action::SettingsChanged => self.save_settings(),
+            Action::WatchVideo(id) => {
+                let Some((_, ep)) = self.lib.episode(&id) else { return };
+                let loc = self.lib.play_location(ep);
+                // Pause the sound here; the video plays in the system's own player or browser.
+                if self.playing == Some(Playing::Episode(id.clone())) && self.player.is_playing() {
+                    self.player.pause();
+                }
+                if let Err(e) = open::that_detached(&loc) {
+                    self.toast(format!("Couldn't open the video ({e})"), None);
+                }
+            }
             Action::ImportOpml => {
                 let known: HashSet<String> = self.lib.podcasts.iter().map(|p| p.feed.clone()).collect();
                 self.spawn(move || {

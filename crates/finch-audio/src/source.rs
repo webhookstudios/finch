@@ -66,16 +66,27 @@ fn status_error(e: ureq::Error) -> String {
 
 type BoxRead = Box<dyn Read + Send>;
 
-/// A web file that can be read from any point.
+/// A web file that can be read from any point. The last few MB read are kept in memory, so
+/// the small back-and-forth jumps a demuxer makes (MP4 files interleave sound and video) don't
+/// each need a new request.
 pub struct HttpSource {
     url: String,
     agent: ureq::Agent,
     reader: Mutex<Option<BoxRead>>,
+    /// Where the network reader is (end of `cache`).
+    net_pos: u64,
+    /// Bytes from `cache_start` up to `net_pos`.
+    cache: Vec<u8>,
+    cache_start: u64,
+    /// Where the caller is reading.
     pos: u64,
     len: Option<u64>,
     ranges: bool,
     pub mime: String,
 }
+
+const KEEP: usize = 8 * 1024 * 1024;
+const READ_THROUGH: u64 = 4 * 1024 * 1024;
 
 impl HttpSource {
     fn open(url: &str) -> Result<Self, String> {
@@ -90,7 +101,18 @@ impl HttpSource {
             .unwrap_or(false);
         let mime = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
         let reader: BoxRead = Box::new(resp.into_body().into_reader());
-        Ok(Self { url: url.to_string(), agent, reader: Mutex::new(Some(reader)), pos: 0, len, ranges, mime })
+        Ok(Self {
+            url: url.to_string(),
+            agent,
+            reader: Mutex::new(Some(reader)),
+            net_pos: 0,
+            cache: Vec::new(),
+            cache_start: 0,
+            pos: 0,
+            len,
+            ranges,
+            mime,
+        })
     }
 
     fn reopen_at(&mut self, pos: u64) -> io::Result<()> {
@@ -104,18 +126,45 @@ impl HttpSource {
             return Err(io::Error::other("The server can't skip ahead in this file."));
         }
         *self.reader.lock().unwrap() = Some(Box::new(resp.into_body().into_reader()));
-        self.pos = pos;
+        self.net_pos = pos;
+        self.cache.clear();
+        self.cache_start = pos;
         Ok(())
+    }
+
+    /// Reads more from the network onto the end of the cache. Returns bytes added.
+    fn pull(&mut self, want: usize) -> io::Result<usize> {
+        if self.reader.lock().unwrap().is_none() {
+            let p = self.pos;
+            self.reopen_at(p)?;
+        }
+        let old = self.cache.len();
+        self.cache.resize(old + want, 0);
+        let n = self.reader.lock().unwrap().as_mut().unwrap().read(&mut self.cache[old..])?;
+        self.cache.truncate(old + n);
+        self.net_pos += n as u64;
+        if self.cache.len() > KEEP + KEEP / 2 {
+            let drop = self.cache.len() - KEEP;
+            self.cache.drain(..drop);
+            self.cache_start += drop as u64;
+        }
+        Ok(n)
     }
 }
 
 impl Read for HttpSource {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.reader.lock().unwrap().is_none() {
+        // Outside what's held (and not just ahead of it): start a new request there.
+        if self.pos < self.cache_start || self.pos > self.net_pos || self.reader.lock().unwrap().is_none() {
             let p = self.pos;
             self.reopen_at(p)?;
         }
-        let n = self.reader.lock().unwrap().as_mut().unwrap().read(buf)?;
+        if self.pos == self.net_pos && self.pull(buf.len().max(64 * 1024))? == 0 {
+            return Ok(0);
+        }
+        let at = (self.pos - self.cache_start) as usize;
+        let n = buf.len().min(self.cache.len() - at);
+        buf[..n].copy_from_slice(&self.cache[at..at + n]);
         self.pos += n as u64;
         Ok(n)
     }
@@ -135,27 +184,22 @@ impl Seek for HttpSource {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "Seek before start"));
         }
         let target = target as u64;
-        if target == self.pos {
-            return Ok(target);
-        }
-        // A short hop forward is cheaper to read through than to ask for again.
-        if target > self.pos && target - self.pos < 128 * 1024 && self.reader.lock().unwrap().is_some() {
-            let mut skip = target - self.pos;
-            let mut sink = [0u8; 8192];
-            while skip > 0 {
-                let want = skip.min(sink.len() as u64) as usize;
-                let n = self.read(&mut sink[..want])?;
-                if n == 0 {
+        let held = target >= self.cache_start && target <= self.net_pos;
+        // A hop a few MB ahead (video between audio samples) is cheaper to read through.
+        let ahead = target > self.net_pos && target - self.net_pos < READ_THROUGH && self.reader.lock().unwrap().is_some();
+        if ahead {
+            while self.net_pos < target {
+                let want = ((target - self.net_pos) as usize).min(256 * 1024);
+                if self.pull(want)? == 0 {
                     break;
                 }
-                skip -= n as u64;
             }
-            return Ok(self.pos);
+        } else if !held {
+            if !self.ranges && target != 0 {
+                return Err(io::Error::other("The server can't skip ahead in this file."));
+            }
+            *self.reader.lock().unwrap() = None;
         }
-        if !self.ranges && target != 0 {
-            return Err(io::Error::other("The server can't skip ahead in this file."));
-        }
-        *self.reader.lock().unwrap() = None;
         self.pos = target;
         Ok(target)
     }

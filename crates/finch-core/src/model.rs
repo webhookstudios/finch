@@ -40,7 +40,11 @@ pub struct Episode {
 
 impl Episode {
     pub fn is_video(&self) -> bool {
-        self.mime.starts_with("video")
+        if self.mime.starts_with("video") {
+            return true;
+        }
+        let path = self.url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+        self.mime.is_empty() && [".mp4", ".m4v", ".mov", ".webm"].iter().any(|e| path.ends_with(e))
     }
 }
 
