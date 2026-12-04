@@ -26,6 +26,7 @@ html-escape = "0.2"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 pollster = "0.4"
 open = "5"
+lofty = "0.25"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.release]

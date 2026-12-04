@@ -13,3 +13,4 @@ dirs.workspace = true
 sha1_smol.workspace = true
 html-escape.workspace = true
 chrono.workspace = true
+lofty.workspace = true

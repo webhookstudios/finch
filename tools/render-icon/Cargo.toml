@@ -6,3 +6,4 @@ publish = false
 
 [dependencies]
 resvg = "0.45"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }

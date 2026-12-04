@@ -43,6 +43,8 @@ pub struct Settings {
     /// "all", "unplayed" or "downloaded".
     pub episode_filter: String,
     pub country: String,
+    /// Folders the music library is read from; empty means the system's Music folder.
+    pub music_folders: Vec<String>,
     pub width: f32,
     pub height: f32,
     pub last_page: String,
@@ -68,6 +70,7 @@ impl Default for Settings {
             download_dir: String::new(),
             episode_filter: "all".into(),
             country: country(),
+            music_folders: Vec::new(),
             width: 1120.0,
             height: 740.0,
             last_page: "new".into(),
@@ -117,6 +120,10 @@ impl Settings {
                 let _ = std::fs::rename(&tmp, &path);
             }
         }
+    }
+
+    pub fn music_folders(&self) -> Vec<PathBuf> {
+        if self.music_folders.is_empty() { crate::music::default_folders() } else { self.music_folders.iter().filter(|f| !f.is_empty()).map(PathBuf::from).collect() }
     }
 
     pub fn download_dir(&self, data_dir: &Path) -> PathBuf {

@@ -4,6 +4,7 @@
 pub mod directory;
 pub mod feeds;
 pub mod model;
+pub mod music;
 pub mod net;
 pub mod settings;
 pub mod store;

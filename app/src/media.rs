@@ -43,8 +43,8 @@ impl Media {
         while let Ok(e) = self.rx.try_recv() {
             out.push(match e {
                 MediaControlEvent::Play | MediaControlEvent::Pause | MediaControlEvent::Toggle => Action::Toggle,
-                MediaControlEvent::Next => Action::SkipBy(30.0),
-                MediaControlEvent::Previous => Action::SkipBy(-15.0),
+                MediaControlEvent::Next => Action::Next,
+                MediaControlEvent::Previous => Action::Previous,
                 MediaControlEvent::Stop => Action::Stop,
                 MediaControlEvent::Seek(SeekDirection::Forward) => Action::SkipBy(30.0),
                 MediaControlEvent::Seek(SeekDirection::Backward) => Action::SkipBy(-15.0),

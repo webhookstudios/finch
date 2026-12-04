@@ -37,7 +37,11 @@ fn load(url: &str, dir: &std::path::Path) -> Option<ColorImage> {
     let img = match image::open(&file) {
         Ok(i) => i,
         Err(_) => {
-            let bytes = finch_core::net::fetch_with(url, Some(std::time::Duration::from_secs(20))).ok()?;
+            let bytes = if url.starts_with("http://") || url.starts_with("https://") {
+                finch_core::net::fetch_with(url, Some(std::time::Duration::from_secs(20))).ok()?
+            } else {
+                std::fs::read(url).ok()?
+            };
             let img = image::load_from_memory(&bytes).ok()?;
             let img = if img.width() > SIDE || img.height() > SIDE { img.thumbnail(SIDE, SIDE) } else { img };
             let _ = std::fs::create_dir_all(dir);

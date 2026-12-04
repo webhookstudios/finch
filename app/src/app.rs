@@ -27,6 +27,11 @@ pub enum Page {
     Radio,
     Favorites,
     Recent,
+    Albums,
+    Album(String),
+    Artists,
+    Artist(String),
+    Songs,
 }
 
 impl Page {
@@ -41,6 +46,9 @@ impl Page {
             Page::Favorites => "favorites",
             Page::Recent => "recent",
             Page::Show(_) | Page::Episode(_) => "subscriptions",
+            Page::Albums | Page::Album(_) => "albums",
+            Page::Artists | Page::Artist(_) => "artists",
+            Page::Songs => "songs",
         }
     }
 
@@ -53,6 +61,9 @@ impl Page {
             "radio" => Page::Radio,
             "favorites" => Page::Favorites,
             "recent" => Page::Recent,
+            "albums" => Page::Albums,
+            "artists" => Page::Artists,
+            "songs" => Page::Songs,
             _ => Page::New,
         }
     }
@@ -75,6 +86,8 @@ impl<T> Load<T> {
 pub enum Playing {
     Episode(String),
     Station(Station),
+    /// A song from the music library, by file path.
+    Track(String),
 }
 
 pub enum Undo {
@@ -125,6 +138,13 @@ pub enum Action {
     Toast(String),
     SettingsChanged,
     ImportOpml,
+    /// Plays these songs (file paths) starting at an index, shuffled or not.
+    PlayTracks(Vec<String>, usize, bool),
+    Next,
+    Previous,
+    Rescan,
+    AddMusicFolder,
+    RemoveMusicFolder(usize),
     WatchVideo(String),
     ExportOpml,
 }
@@ -140,6 +160,8 @@ pub enum Msg {
     DlProgress(String, f32),
     DlDone(String, Result<std::path::PathBuf, String>),
     Imported(Vec<Show>, usize),
+    Scanned(Vec<finch_core::music::Track>),
+    MusicFolder(String),
     Note(String),
 }
 
@@ -183,6 +205,11 @@ pub struct FinchApp {
     pub downloads: HashMap<String, (f32, Arc<AtomicBool>)>,
     pub playing: Option<Playing>,
     pub toast: Option<Toast>,
+    pub music: finch_core::music::MusicIndex,
+    pub scanning: bool,
+    /// The songs lined up to play, and which one is current.
+    pub tracks: Vec<String>,
+    pub track_at: usize,
 
     look: (String, String, String, bool),
     last_save: Instant,
@@ -239,6 +266,10 @@ impl FinchApp {
             downloads: HashMap::new(),
             playing: None,
             toast: None,
+            music: finch_core::music::MusicIndex::default(),
+            scanning: false,
+            tracks: Vec::new(),
+            track_at: 0,
             look: Default::default(),
             last_save: Instant::now(),
             last_pos: Instant::now(),
@@ -246,6 +277,8 @@ impl FinchApp {
             media: None,
         };
         app.media = Media::new(cc);
+        app.music = finch_core::music::MusicIndex::load(&app.paths.data);
+        app.rescan();
         let hours = app.settings.borrow().refresh_hours;
         if app.lib.needs_refresh(hours) {
             app.refresh();
@@ -345,6 +378,12 @@ impl FinchApp {
                 self.save_position();
             }
             if st.state == State::Ended {
+                if let Some(Playing::Track(_)) = &self.playing {
+                    if self.track_at + 1 < self.tracks.len() {
+                        self.track_at += 1;
+                        self.play_current_track();
+                    }
+                }
                 if let Some(Playing::Episode(id)) = self.playing.clone() {
                     self.lib.mark_played(&id, true);
                     self.after_played(&id);
@@ -382,6 +421,10 @@ impl FinchApp {
                 None => return,
             },
             Some(Playing::Station(s)) => (st.now_playing.clone().unwrap_or_else(|| s.name.clone()), s.name.clone(), s.favicon.clone()),
+            Some(Playing::Track(path)) => match self.music.track_by_path(path) {
+                Some(t) => (t.title.clone(), t.artist.clone(), if t.cover.is_empty() { String::new() } else { format!("file://{}", t.cover) }),
+                None => return,
+            },
             None => return,
         };
         m.update(&title, &artist, &art, st.duration, matches!(st.state, State::Playing | State::Loading), st.position);
@@ -438,6 +481,27 @@ impl FinchApp {
                     text.push_str(&format!(" · {failed} couldn't be reached"));
                 }
                 self.toast(text, None);
+            }
+            Msg::Scanned(tracks) => {
+                self.scanning = false;
+                if tracks != self.music.tracks {
+                    self.music.set_tracks(tracks);
+                    self.music.save(&self.paths.data);
+                }
+            }
+            Msg::MusicFolder(f) => {
+                if !f.is_empty() {
+                    let mut s = self.settings.borrow_mut();
+                    if s.music_folders.is_empty() {
+                        s.music_folders = finch_core::music::default_folders().into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                    }
+                    if !s.music_folders.contains(&f) {
+                        s.music_folders.push(f);
+                    }
+                    drop(s);
+                    self.save_settings();
+                    self.rescan();
+                }
             }
             Msg::Note(t) => {
                 if t.is_empty() {
@@ -558,6 +622,25 @@ impl FinchApp {
         self.lib.mark_seen(&[id.to_string()]);
         self.lib.dequeue(id);
         self.playing = Some(Playing::Episode(id.to_string()));
+        self.last_state = State::Idle;
+        self.update_media();
+    }
+
+    pub fn rescan(&mut self) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        let folders = self.settings.borrow().music_folders();
+        let prev = self.music.tracks.clone();
+        let cache = self.paths.cache.clone();
+        self.spawn(move || Msg::Scanned(finch_core::music::MusicIndex::scan(&folders, &prev, &cache)));
+    }
+
+    fn play_current_track(&mut self) {
+        let Some(path) = self.tracks.get(self.track_at).cloned() else { return };
+        self.player.load(&path, 0.0, false);
+        self.playing = Some(Playing::Track(path));
         self.last_state = State::Idle;
         self.update_media();
     }
@@ -763,6 +846,79 @@ impl FinchApp {
             }
             Action::Toast(t) => self.toast(t, None),
             Action::SettingsChanged => self.save_settings(),
+            Action::PlayTracks(mut list, start, shuffle) => {
+                if list.is_empty() {
+                    return;
+                }
+                self.save_position();
+                let mut at = start.min(list.len() - 1);
+                if shuffle {
+                    // A small xorshift is plenty for shuffling a play list.
+                    let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
+                    for i in (1..list.len()).rev() {
+                        x ^= x << 13;
+                        x ^= x >> 7;
+                        x ^= x << 17;
+                        list.swap(i, (x % (i as u64 + 1)) as usize);
+                    }
+                    at = 0;
+                }
+                self.tracks = list;
+                self.track_at = at;
+                self.play_current_track();
+            }
+            Action::Next => match &self.playing {
+                Some(Playing::Track(_)) => {
+                    if self.track_at + 1 < self.tracks.len() {
+                        self.track_at += 1;
+                        self.play_current_track();
+                    }
+                }
+                Some(Playing::Episode(_)) => {
+                    let f = self.settings.borrow().skip_forward as f64;
+                    self.apply(Action::SkipBy(f));
+                }
+                _ => {}
+            },
+            Action::Previous => match &self.playing {
+                Some(Playing::Track(_)) => {
+                    // Back to the start first, like a CD player; a second press goes back a song.
+                    if self.player.position() > 3.0 || self.track_at == 0 {
+                        self.player.seek(0.0);
+                    } else {
+                        self.track_at -= 1;
+                        self.play_current_track();
+                    }
+                }
+                Some(Playing::Episode(_)) => {
+                    let b = self.settings.borrow().skip_back as f64;
+                    self.apply(Action::SkipBy(-b));
+                }
+                _ => {}
+            },
+            Action::Rescan => self.rescan(),
+            Action::AddMusicFolder => {
+                self.spawn(|| {
+                    let picked = pollster::block_on(rfd::AsyncFileDialog::new().set_title("Add a Music Folder").pick_folder());
+                    Msg::MusicFolder(picked.map(|f| f.path().to_string_lossy().to_string()).unwrap_or_default())
+                });
+            }
+            Action::RemoveMusicFolder(i) => {
+                let mut s = self.settings.borrow_mut();
+                if s.music_folders.is_empty() {
+                    s.music_folders = finch_core::music::default_folders().into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                }
+                if i < s.music_folders.len() {
+                    s.music_folders.remove(i);
+                }
+                if s.music_folders.is_empty() {
+                    // An empty list would mean "the Music folder" again; keep a marker instead.
+                    s.music_folders.push(String::new());
+                }
+                drop(s);
+                self.save_settings();
+                self.rescan();
+            }
             Action::WatchVideo(id) => {
                 let Some((_, ep)) = self.lib.episode(&id) else { return };
                 let loc = self.lib.play_location(ep);
@@ -845,6 +1001,13 @@ impl FinchApp {
                 if let Some(st) = list.first().cloned() {
                     self.play_station(st);
                 }
+            }
+        } else if step == "album_play" {
+            if let Some(a) = self.music.albums.first() {
+                let key = a.key.clone();
+                let list: Vec<String> = a.tracks.iter().map(|&i| self.music.tracks[i].path.clone()).collect();
+                self.apply(Action::PlayTracks(list, 1, false));
+                self.go(Page::Album(key));
             }
         } else if step == "policies" {
             self.ui.borrow_mut().show_policies = true;

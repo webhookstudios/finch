@@ -5,6 +5,7 @@
 mod app;
 mod art;
 mod media;
+mod music_views;
 mod policies;
 mod views;
 

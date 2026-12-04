@@ -19,7 +19,7 @@ pub fn clock(secs: f64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
-fn length(secs: i64) -> String {
+pub(crate) fn length(secs: i64) -> String {
     if secs <= 0 {
         return String::new();
     }
@@ -27,7 +27,7 @@ fn length(secs: i64) -> String {
     if m >= 60 { format!("{} h {} min", m / 60, m % 60) } else { format!("{m} min") }
 }
 
-fn day(ts: i64) -> String {
+pub(crate) fn day(ts: i64) -> String {
     use chrono::{Datelike, Local, TimeZone};
     let Some(d) = Local.timestamp_opt(ts, 0).single() else { return String::new() };
     let today = Local::now().date_naive();
@@ -41,13 +41,13 @@ fn day(ts: i64) -> String {
     }
 }
 
-fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
+pub(crate) fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
     RichText::new(text).color(kit::palette(ui.ctx()).muted)
 }
 
 // ---- pictures ------------------------------------------------------------------------------
 
-fn art(app: &FinchApp, ui: &mut Ui, url: &str, side: f32, radius: u8, fallback: &str) -> egui::Response {
+pub(crate) fn art(app: &FinchApp, ui: &mut Ui, url: &str, side: f32, radius: u8, fallback: &str) -> egui::Response {
     let p = kit::palette(ui.ctx());
     match app.art.get(url) {
         Some(tex) => ui.add(
@@ -101,6 +101,11 @@ pub fn window(app: &FinchApp, ui: &mut Ui) {
                 Page::Radio => radio(app, ui),
                 Page::Favorites => station_list(app, ui, &app.lib.favorites, "No favorite stations yet", "Tap the star on a station to keep it here."),
                 Page::Recent => station_list(app, ui, &app.lib.recent, "Nothing played yet", "Stations you listen to show up here."),
+                Page::Albums => crate::music_views::albums(app, ui),
+                Page::Album(key) => crate::music_views::album(app, ui, &key),
+                Page::Artists => crate::music_views::artists(app, ui),
+                Page::Artist(name) => crate::music_views::artist(app, ui, &name),
+                Page::Songs => crate::music_views::songs(app, ui),
             }
         });
 
@@ -176,6 +181,10 @@ fn sidebar(app: &FinchApp, ui: &mut Ui) {
     nav_item(app, ui, Page::UpNext, icons::LIST_NUMBERS, "Up Next", app.lib.queue.len());
     nav_item(app, ui, Page::Downloads, icons::DOWNLOAD_SIMPLE, "Downloads", app.downloads.len());
     nav_item(app, ui, Page::Discover, icons::MAGNIFYING_GLASS, "Discover", 0);
+    section(ui, "Music");
+    nav_item(app, ui, Page::Albums, icons::VINYL_RECORD, "Albums", 0);
+    nav_item(app, ui, Page::Artists, icons::MICROPHONE_STAGE, "Artists", 0);
+    nav_item(app, ui, Page::Songs, icons::MUSIC_NOTES, "Songs", 0);
     section(ui, "Radio");
     nav_item(app, ui, Page::Radio, icons::RADIO, "Browse Stations", 0);
     nav_item(app, ui, Page::Favorites, icons::STAR, "Favorites", 0);
@@ -246,7 +255,10 @@ fn header(app: &FinchApp, ui: &mut Ui) {
             Page::Radio => "Browse Stations",
             Page::Favorites => "Favorite Stations",
             Page::Recent => "Recently Played",
-            Page::Show(_) | Page::Episode(_) => "",
+            Page::Albums => "Albums",
+            Page::Artists => "Artists",
+            Page::Songs => "Songs",
+            Page::Show(_) | Page::Episode(_) | Page::Album(_) | Page::Artist(_) => "",
         };
         if !title.is_empty() {
             ui.label(kit::display(title, 24.0));
@@ -262,6 +274,18 @@ fn header(app: &FinchApp, ui: &mut Ui) {
                     app.act(Action::ClearQueue);
                 }
             }
+            Page::Albums | Page::Artists | Page::Songs => {
+                let r = kit::icon_button_sized(ui, if app.scanning { icons::HOURGLASS } else { icons::ARROWS_CLOCKWISE }, "Look for new music", 17.0, !app.scanning, Some("looking now"));
+                if r.clicked() {
+                    app.act(Action::Rescan);
+                }
+                if kit::icon_button(ui, icons::FOLDER_PLUS, "Add a music folder").clicked() {
+                    app.act(Action::AddMusicFolder);
+                }
+                if matches!(app.page, Page::Songs | Page::Albums) && !app.music.tracks.is_empty() && kit::icon_button(ui, icons::SHUFFLE, "Shuffle all songs").clicked() {
+                    app.act(Action::PlayTracks(app.music.tracks.iter().map(|t| t.path.clone()).collect(), 0, true));
+                }
+            }
             Page::Recent if !app.lib.recent.is_empty() => {
                 if kit::icon_button(ui, icons::TRASH, "Clear the list").clicked() {
                     app.act(Action::ClearRecent);
@@ -272,7 +296,7 @@ fn header(app: &FinchApp, ui: &mut Ui) {
     });
 }
 
-fn empty(ui: &mut Ui, icon: &str, title: &str, body: &str) -> bool {
+pub(crate) fn empty(ui: &mut Ui, icon: &str, title: &str, body: &str) -> bool {
     let p = kit::palette(ui.ctx());
     let mut clicked = false;
     ui.vertical_centered(|ui| {
@@ -286,7 +310,7 @@ fn empty(ui: &mut Ui, icon: &str, title: &str, body: &str) -> bool {
     clicked
 }
 
-fn spinner_page(ui: &mut Ui, text: &str) {
+pub(crate) fn spinner_page(ui: &mut Ui, text: &str) {
     ui.vertical_centered(|ui| {
         ui.add_space(ui.available_height() * 0.3);
         ui.spinner();
@@ -954,10 +978,18 @@ fn player_bar(app: &FinchApp, ui: &mut Ui) {
             None => ("Episode".into(), String::new(), String::new(), false, None),
         },
         Some(Playing::Station(s)) => (s.name.clone(), st.now_playing.clone().unwrap_or_else(|| s.tags.join(", ")), s.favicon.clone(), true, None),
+        Some(Playing::Track(path)) => match app.music.track_by_path(path) {
+            Some(t) => (t.title.clone(), format!("{} · {}", t.artist, t.album), t.cover.clone(), false, None),
+            None => (path.rsplit(['/', '\\']).next().unwrap_or("").to_string(), String::new(), String::new(), false, None),
+        },
         None => return,
     };
+    let song = matches!(app.playing, Some(Playing::Track(_)));
     let dur = match &ep_id {
         Some(id) => app.duration_of(id, st.duration),
+        None if song => {
+            if st.duration > 0.0 { st.duration } else if let Some(Playing::Track(p)) = &app.playing { app.music.track_by_path(p).map(|t| t.duration).unwrap_or(0.0) } else { 0.0 }
+        }
         None => 0.0,
     };
     let full = ui.max_rect();
@@ -969,7 +1001,7 @@ fn player_bar(app: &FinchApp, ui: &mut Ui) {
 
     // Left: what's playing.
     zone(ui, left, Layout::left_to_right(Align::Center), |ui| {
-        let r = art(app, ui, &image, 56.0, 8, if live { icons::RADIO } else { icons::MICROPHONE });
+        let r = art(app, ui, &image, 56.0, 8, if live { icons::RADIO } else if song { icons::MUSIC_NOTE } else { icons::MICROPHONE });
         if r.clicked() {
             if let Some(id) = &ep_id {
                 app.act(Action::Go(Page::Episode(id.clone())));
@@ -1009,6 +1041,18 @@ fn player_bar(app: &FinchApp, ui: &mut Ui) {
             if kit::icon_button(ui, icons::STOP, "Stop").clicked() {
                 app.act(Action::Stop);
             }
+        } else if song {
+            let first = app.track_at == 0;
+            if kit::icon_button(ui, icons::SKIP_BACK, if first { "Back to the start" } else { "Previous song" }).clicked() {
+                app.act(Action::Previous);
+            }
+            if kit::accent_button(ui, if playing { icons::PAUSE } else { icons::PLAY }, if playing { "Pause (Space)" } else { "Play (Space)" }, 40.0).clicked() {
+                app.act(Action::Toggle);
+            }
+            let last = app.track_at + 1 >= app.tracks.len();
+            if kit::icon_button_sized(ui, icons::SKIP_FORWARD, "Next song", 18.0, !last, Some("this is the last song")).clicked() {
+                app.act(Action::Next);
+            }
         } else {
             if kit::icon_button(ui, icons::ARROW_COUNTER_CLOCKWISE, &format!("Back {back} s (←)")).clicked() {
                 app.act(Action::SkipBy(-(back as f64)));
@@ -1029,12 +1073,20 @@ fn player_bar(app: &FinchApp, ui: &mut Ui) {
     // Right: speed, volume, Up Next.
     zone(ui, right, Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        if kit::icon_button(ui, icons::LIST_NUMBERS, "Up Next").clicked() {
+        if song {
+            if kit::icon_button(ui, icons::VINYL_RECORD, "Go to the album").clicked() {
+                if let Some(Playing::Track(p)) = &app.playing {
+                    if let Some(t) = app.music.track_by_path(p) {
+                        app.act(Action::Go(Page::Album(t.album_key())));
+                    }
+                }
+            }
+        } else if kit::icon_button(ui, icons::LIST_NUMBERS, "Up Next").clicked() {
             app.act(Action::Go(Page::UpNext));
         }
         ui.add_space(6.0);
         volume(app, ui);
-        if !live {
+        if !live && !song {
             ui.add_space(6.0);
             let speed = app.player.speed();
             let text = format!("{}×", format!("{speed:.2}").trim_end_matches('0').trim_end_matches('.'));
@@ -1211,6 +1263,24 @@ fn dialogs(app: &FinchApp, ui: &mut Ui) {
                 ui.add(egui::TextEdit::singleline(&mut s.download_dir).hint_text(app.paths.data.join("episodes").to_string_lossy()).desired_width(260.0));
                 ui.end_row();
             });
+            ui.add_space(8.0);
+            ui.label(kit::display("Music", 17.0));
+            let folders: Vec<String> = s.music_folders().iter().map(|p| p.to_string_lossy().to_string()).collect();
+            if folders.is_empty() {
+                ui.label(muted(ui, "No music folders."));
+            }
+            for (i, f) in folders.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(icons::FOLDER).color(kit::palette(ui.ctx()).muted));
+                    ui.add(egui::Label::new(f.as_str()).truncate());
+                    if kit::icon_button_sized(ui, icons::X, "Stop using this folder", 14.0, true, None).clicked() {
+                        app.act(Action::RemoveMusicFolder(i));
+                    }
+                });
+            }
+            if ui.button(format!("{}  Add a Folder…", icons::FOLDER_PLUS)).clicked() {
+                app.act(Action::AddMusicFolder);
+            }
             ui.add_space(8.0);
             ui.label(kit::display("Discover", 17.0));
             egui::Grid::new("prefs-disc").num_columns(2).spacing(Vec2::new(16.0, 8.0)).show(ui, |ui| {

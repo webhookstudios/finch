@@ -1,6 +1,7 @@
 # Finch (Rust)
 
-The cross-platform rewrite of Finch — podcasts and internet radio for Linux, Windows and Mac.
+The cross-platform rewrite of Finch — music, podcasts and internet radio for Linux, Windows
+and Mac.
 
 - `crates/sedge-kit` — the shared Sedge look for egui apps (themes from sedge-design's
   themes.json, Young Serif + Public Sans, Phosphor icons, theme picker). Fireside's Rust
@@ -24,3 +25,15 @@ Screenshot mode: `FINCH_SHOT=<dir> FINCH_SHOT_PAGES="new,discover,radio,play:0,r
 
 `.cargo/config.toml` points pkg-config at `.devshim/` because this PC lacks `libasound2-dev`;
 delete both once that package is installed.
+
+## Build and package
+
+- Linux: `./build-deb.sh` → `dist/finch-player_<version>_<arch>.deb`. The glibc it needs is
+  that of the build machine, so release builds come from CI on Ubuntu 22.04.
+- Windows and Mac: `.github/workflows/release.yml` builds them on GitHub (Inno Setup installer;
+  `.app` in a `.dmg` per Mac chip). A `v*` tag puts every file in a draft release.
+- Icons: `cargo run -p render-icon -- app/assets/finch.svg packaging/icons all`.
+
+The Mac app is ad-hoc signed only, and the Windows installer is unsigned, so both show the
+system's "unknown developer" step until they're signed (Apple Developer ID + notarization; a
+Windows code-signing certificate).
