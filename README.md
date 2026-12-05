@@ -1,7 +1,22 @@
-# Finch (Rust)
+# Finch
 
-The cross-platform rewrite of Finch — music, podcasts and internet radio for Linux, Windows
-and Mac.
+Music, podcasts and internet radio for Linux, Windows and Mac.
+
+## Download
+
+Get the newest version from the **[latest release](https://github.com/webhookstudios/finch/releases/latest)**:
+
+| System | File | How to install |
+|---|---|---|
+| Windows 10/11 | `Finch-<version>-windows-x64-setup.exe` | Open it and follow the steps. |
+| Mac (Apple Silicon or Intel) | `Finch-<version>-mac-universal.dmg` | Open it and drag Finch to Applications. |
+| Linux (Ubuntu 22.04 or newer) | `finch-player_<version>_amd64.deb` | Open it with your software installer, or `sudo apt install ./finch-player_<version>_amd64.deb`. Grove also installs and updates it. |
+
+The Windows and Mac files aren't signed yet, so the first time you open them your system asks you to confirm.
+On Windows choose **More info**, then **Run anyway**. On a Mac, open Finch once, then go to
+**System Settings › Privacy & Security** and choose **Open Anyway**.
+
+## How it's built
 
 - `crates/sedge-kit` — the shared Sedge look for egui apps (themes from sedge-design's
   themes.json, Young Serif + Public Sans, Phosphor icons, theme picker). Fireside's Rust
