@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "finch"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "finch-audio"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "cpal",
  "symphonia",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "finch-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "chrono",
  "dirs",
@@ -3026,7 +3026,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sedge-kit"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "egui",
  "egui-phosphor",
