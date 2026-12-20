@@ -208,13 +208,15 @@ fn sidebar(app: &FinchApp, ui: &mut Ui) {
 }
 
 fn main_menu(app: &FinchApp, button: &egui::Response) {
-    egui::Popup::menu(button).show(|ui| {
-        {
+    // A click on the themes header or switch keeps the menu open; the items close it themselves.
+    egui::Popup::menu(button).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        let changed = {
             let mut s = app.settings.borrow_mut();
             let s = &mut *s;
-            if kit::theme_picker(ui, &mut s.theme, &mut s.scheme, &mut s.accent).changed {
-                app.act(Action::SettingsChanged);
-            }
+            kit::shared::theme_section(ui, &mut app.follower.borrow_mut(), &mut s.theme, &mut s.scheme, &mut s.accent).changed
+        };
+        if changed {
+            app.act(Action::SettingsChanged);
         }
         ui.separator();
         if ui.button(format!("{}  Add a Podcast by Address…", icons::LINK)).clicked() {

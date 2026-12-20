@@ -182,6 +182,8 @@ pub struct UiState {
 pub struct FinchApp {
     pub paths: Paths,
     pub settings: RefCell<Settings>,
+    /// Keeps Finch in the shared Sedge look (webhookstudios/theme.json).
+    pub follower: RefCell<sedge_kit::shared::Follower>,
     pub lib: Library,
     pub player: Player,
     pub art: Art,
@@ -223,7 +225,9 @@ impl FinchApp {
         let ctx = cc.egui_ctx.clone();
         sedge_kit::install_fonts(&ctx);
         let paths = Paths::get();
-        let settings = Settings::load(&paths.config);
+        let existed = paths.config.join("settings.json").exists();
+        let mut settings = Settings::load(&paths.config);
+        let follower = sedge_kit::shared::Follower::new("io.github.webhookstudios.Finch", "Finch", &mut settings.theme, &mut settings.scheme, &mut settings.accent, existed);
         let lib = Library::load(&paths.data);
         let mut player = Player::new();
         player.set_volume(if settings.muted { 0.0 } else { settings.volume });
@@ -233,6 +237,7 @@ impl FinchApp {
         let art = Art::new(ctx.clone(), paths.cache.clone());
         let mut app = Self {
             settings: RefCell::new(settings),
+            follower: RefCell::new(follower),
             lib,
             player,
             art,
@@ -306,6 +311,14 @@ impl FinchApp {
     // ---- per frame ------------------------------------------------------------------------
 
     pub fn frame_start(&mut self, ctx: &egui::Context) {
+        let moved = {
+            let mut s = self.settings.borrow_mut();
+            let s = &mut *s;
+            self.follower.borrow_mut().poll(ctx, &mut s.theme, &mut s.scheme, &mut s.accent)
+        };
+        if moved {
+            self.save_settings();
+        }
         let s = self.settings.borrow();
         let system_dark = ctx.system_theme().map(|t| t == egui::Theme::Dark).unwrap_or(true);
         let look = (s.theme.clone(), s.scheme.clone(), s.accent.clone(), system_dark);
@@ -1017,6 +1030,18 @@ impl FinchApp {
             self.settings.borrow_mut().scheme = t.to_string();
         } else {
             self.go(Page::from_key(step));
+        }
+    }
+
+    /// The once-ever theme popup and the "Using your … theme" note, over everything else.
+    pub fn theme_overlays(&self, ctx: &egui::Context) {
+        let changed = {
+            let mut s = self.settings.borrow_mut();
+            let s = &mut *s;
+            sedge_kit::shared::overlays(ctx, &mut self.follower.borrow_mut(), &mut s.theme, &mut s.scheme, &mut s.accent).changed
+        };
+        if changed {
+            self.save_settings();
         }
     }
 

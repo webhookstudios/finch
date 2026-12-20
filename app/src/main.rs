@@ -74,6 +74,7 @@ impl eframe::App for Shell {
         let ctx = ui.ctx().clone();
         self.0.frame_start(&ctx);
         views::window(&self.0, ui);
+        self.0.theme_overlays(&ctx);
         self.0.frame_end();
         if let Some(s) = &mut self.1 {
             s.tick(&ctx, &mut self.0);
