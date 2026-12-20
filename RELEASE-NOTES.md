@@ -1,16 +1,19 @@
-# Finch 2.0.2
+# Finch 2.0.3
 
-Copy and paste now work with your other apps, and web links open again.
+Finch now shares one theme with the other webhookstudios apps.
 
-- Text you copy in Finch can be pasted into other apps, and text copied elsewhere can be pasted into Finch.
-- **Open Website** on a show and **Open Web Page** on an episode open the page in your web browser again, and so do the links under Policies.
+- **Apply to all apps:** the theme picker has a new switch, on by default. Pick a theme in any webhookstudios app and every app that follows it changes too, even ones that are already open. Turn it off and Finch keeps its own look.
+- **Grove's Appearance page** sets the theme for all your apps at once and shows which ones follow it. **Manage in Grove** opens it.
+- **Themes fold away:** the themes sit under a header that shows the one you're using, like **Themes · Ember**, and stay closed until you open it.
+- **Dark-only and light-only themes** now say so ("Ember is a dark theme") instead of showing System, Light and Dark buttons.
+- Updating doesn't change your look: if Finch had a theme of its own, it keeps it. An app you open for the first time starts in the theme you already picked.
 
 ## Installing
 
 | System | File |
 | --- | --- |
-| Linux (Ubuntu 22.04 or newer) | `finch-player_2.0.2_amd64.deb` |
-| Windows 10 and 11 | `Finch-2.0.2-windows-x64-setup.exe` |
-| Mac | `Finch-2.0.2-mac-universal.dmg` |
+| Linux (Ubuntu 22.04 or newer) | `finch-player_2.0.3_amd64.deb` |
+| Windows 10 and 11 | `Finch-2.0.3-windows-x64-setup.exe` |
+| Mac | `Finch-2.0.3-mac-universal.dmg` |
 
 The Windows and Mac files aren't signed with a paid certificate. On Windows choose **More info**, then **Run anyway**. On a Mac, open the app once, then choose **Open Anyway** under System Settings › Privacy & Security.
