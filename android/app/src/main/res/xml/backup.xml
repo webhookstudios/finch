@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the library and settings: downloads are large and can be fetched again. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="finch/library.json" />
+        <include domain="file" path="finch/settings.json" />
+        <include domain="file" path="finch/mobile.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="finch/library.json" />
+        <include domain="file" path="finch/settings.json" />
+        <include domain="file" path="finch/mobile.json" />
+    </device-transfer>
+</data-extraction-rules>

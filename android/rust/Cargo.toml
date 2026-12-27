@@ -1,0 +1,27 @@
+[package]
+name = "finch-mobile"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+description = "Finch's shared code, reachable from Android"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[workspace]
+
+[dependencies]
+finch-core = { path = "../../crates/finch-core" }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1_smol = "1"
+ureq = "3.5"
+
+[dev-dependencies]
+chrono = "0.4"
+
+[profile.release]
+lto = "thin"
+strip = true

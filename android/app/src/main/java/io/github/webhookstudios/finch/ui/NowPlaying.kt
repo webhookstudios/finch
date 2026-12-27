@@ -1,0 +1,358 @@
+package io.github.webhookstudios.finch.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.webhookstudios.finch.R
+import io.github.webhookstudios.finch.core.Episode
+import io.github.webhookstudios.finch.core.Finch
+import io.github.webhookstudios.finch.core.Playable
+import io.github.webhookstudios.finch.core.placeName
+import io.github.webhookstudios.finch.play.PlaybackService
+import io.github.webhookstudios.finch.play.clock
+import io.github.webhookstudios.finch.play.day
+import io.github.webhookstudios.finch.play.megabytes
+import kotlinx.coroutines.delay
+
+/** What's playing, with its cover and show, from the library. */
+@Composable
+private fun rememberPlaying(now: Now): Playable? = if (!now.active) null else rememberLoaded("playing:${now.media}") { Finch.get<Playable>("resolve", "media" to now.media) }.value
+
+@Composable
+fun MiniPlayer(now: Now, drag: Modifier, onOpen: () -> Unit) {
+    val x = rememberPlaying(now)
+    val length = if (now.duration > 0) now.duration else (x?.duration ?: 0) * 1000
+    Column(Modifier.fillMaxWidth().then(drag).clickable(onClickLabel = "Open player", onClick = onOpen)) {
+        if (!now.live) Bar(if (length > 0) rememberPosition().value.toFloat() / length else 0f, Modifier.fillMaxWidth().height(2.dp)) else Box(Modifier.fillMaxWidth().height(2.dp).background(sedge.soft))
+        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(x?.image.orEmpty(), if (now.live) x?.title ?: now.station else x?.show ?: now.artist, Modifier.size(46.dp), round = 9.dp, letter = 20, logo = now.live)
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)) {
+                Text(now.song ?: x?.title ?: now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    now.problem ?: if (now.song != null) now.station else if (now.live) placeName(x?.code.orEmpty()).ifEmpty { x?.show.orEmpty() } else x?.show ?: now.artist,
+                    style = MaterialTheme.typography.bodySmall, color = if (now.problem != null) MaterialTheme.colorScheme.error else sedge.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!now.live) SkipButton(rememberSettings().skip_back, back = true, size = 48.dp) { PlayerLink.back() }
+            PlayGlyph(now, 48.dp, plain = true)
+            if (!now.live) SkipButton(rememberSettings().skip_forward, back = false, size = 48.dp) { PlayerLink.forward() }
+            else GlyphButton(R.drawable.ph_x, "Stop", size = 20.dp, tint = sedge.muted) { PlayerLink.stop() }
+        }
+    }
+}
+
+@Composable
+private fun PlayGlyph(now: Now, size: Dp, plain: Boolean = false) {
+    val going = now.wantsToPlay
+    val press by animateFloatAsState(if (going) 1f else 0.96f, spring(dampingRatio = 0.5f), label = "play")
+    Box(
+        Modifier.size(size).scale(if (plain) 1f else press).clip(CircleShape).background(if (plain) androidx.compose.ui.graphics.Color.Transparent else sedge.accentBg)
+            .clickable(role = Role.Button) { PlayerLink.toggle() }.semantics { contentDescription = if (going) "Pause" else "Play" },
+        contentAlignment = Alignment.Center,
+    ) {
+        val ink = if (plain) sedge.ink else sedge.accentFg
+        if (now.loading) CircularProgressIndicator(Modifier.size(size * 0.42f), color = ink, strokeWidth = 2.5.dp)
+        else Glyph(if (going) R.drawable.ph_pause_fill else R.drawable.ph_play_fill, null, size = if (plain) 24.dp else size * 0.42f, tint = ink)
+    }
+}
+
+@Composable
+fun NowPlaying(now: Now, drag: Modifier, open: Boolean, onClose: () -> Unit, onShow: (String) -> Unit, onEpisode: (String) -> Unit, onQueue: () -> Unit) {
+    BackHandler(open, onClose)
+    val x = rememberPlaying(now)
+    var sheet by remember { mutableStateOf<String?>(null) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(sedge.page).then(drag).clickable(remember { MutableInteractionSource() }, null) {}.windowInsetsPadding(WindowInsets.safeDrawing)) {
+        val sideways = maxWidth > maxHeight
+        val art = if (sideways) minOf(maxHeight - 72.dp, maxWidth * 0.4f) else minOf(maxWidth - 72.dp, maxHeight * 0.42f, 420.dp)
+        val top = @Composable {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlyphButton(R.drawable.ph_caret_down, "Close player", onClick = onClose)
+                Text(if (now.live) "Live radio" else "", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = sedge.muted, textAlign = TextAlign.Center)
+                if (now.live) GlyphButton(if (x?.favorite == true) R.drawable.ph_heart_fill else R.drawable.ph_heart, if (x?.favorite == true) "Remove from favorites" else "Add to favorites", tint = if (x?.favorite == true) sedge.accent else sedge.ink) { PlayerLink.favorite() }
+                else GlyphButton(R.drawable.ph_queue, "Up Next", onClick = onQueue)
+            }
+        }
+        if (sideways) {
+            Column {
+                top()
+                Row(Modifier.weight(1f).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Art(now, x, art)
+                    Column(Modifier.weight(1f).padding(start = 32.dp), verticalArrangement = Arrangement.Center) { Controls(now, x, { sheet = it }, onShow, onEpisode, roomy = false) }
+                }
+            }
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                top()
+                Spacer(Modifier.weight(0.6f))
+                Art(now, x, art)
+                Spacer(Modifier.weight(0.8f))
+                Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 26.dp)) { Controls(now, x, { sheet = it }, onShow, onEpisode, roomy = true) }
+                Spacer(Modifier.weight(0.5f))
+            }
+        }
+    }
+    when (sheet) {
+        "speed" -> SpeedSheet(now) { sheet = null }
+        "sleep" -> SleepSheet(now) { sheet = null }
+    }
+}
+
+/** The cover. A station's sits between Finch's song arcs, which sing while it plays. */
+@Composable
+private fun Art(now: Now, x: Playable?, size: Dp) {
+    val grow by animateFloatAsState(if (now.wantsToPlay) 1f else 0.93f, spring(dampingRatio = 0.7f, stiffness = 260f), label = "cover")
+    val name = if (now.live) x?.title ?: now.station else x?.show ?: now.artist
+    if (now.live) {
+        val inner = size * 0.68f
+        Row(Modifier.height(size), verticalAlignment = Alignment.CenterVertically) {
+            SongArcs(now.playing, Modifier.width(size * 0.15f).height(size * 0.3f), mirrored = true)
+            Cover(x?.image.orEmpty(), name, Modifier.padding(horizontal = 6.dp).size(inner).scale(grow), round = 26.dp, letter = 92, logo = true)
+            SongArcs(now.playing, Modifier.width(size * 0.15f).height(size * 0.3f))
+        }
+    } else {
+        Cover(x?.image.orEmpty(), name, Modifier.size(size).scale(grow), round = 24.dp, letter = 120)
+    }
+}
+
+@Composable
+private fun Controls(now: Now, x: Playable?, onSheet: (String) -> Unit, onShow: (String) -> Unit, onEpisode: (String) -> Unit, roomy: Boolean) {
+    val settings = rememberSettings()
+    val context = LocalContext.current
+    AnimatedContent(now.song ?: x?.title ?: now.title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "title") { title ->
+        Text(title, Modifier.fillMaxWidth().heightIn(min = if (roomy) 64.dp else 0.dp), style = MaterialTheme.typography.headlineSmall, maxLines = if (roomy) 3 else 2, overflow = TextOverflow.Ellipsis, textAlign = if (now.live) TextAlign.Center else TextAlign.Start)
+    }
+    val under = if (now.song != null) now.station else if (now.live) placeName(x?.code.orEmpty()).ifEmpty { x?.show.orEmpty() } else x?.show ?: now.artist
+    Text(
+        under,
+        Modifier.then(if (now.live) Modifier.fillMaxWidth() else Modifier).clip(MaterialTheme.shapes.small)
+            .then(if (!now.live && !x?.feed.isNullOrEmpty()) Modifier.clickable(onClickLabel = "Open show") { onShow(x.feed) } else Modifier).padding(vertical = 8.dp),
+        style = MaterialTheme.typography.titleSmall, color = if (now.live) sedge.muted else sedge.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = if (now.live) TextAlign.Center else TextAlign.Start,
+    )
+    if (now.problem != null) Text(now.problem, Modifier.fillMaxWidth().padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = if (now.live) TextAlign.Center else TextAlign.Start)
+    if (!now.live) SeekBar(now, x)
+    Spacer(Modifier.height(if (roomy) 12.dp else 2.dp))
+    // The play button sits exactly in the middle, whatever is beside it.
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (now.live) GlyphButton(R.drawable.ph_skip_back_fill, "Previous station", Modifier.size(56.dp), size = 26.dp) { PlayerLink.previous() } else SkipButton(settings.skip_back, back = true, size = 64.dp) { PlayerLink.back() }
+        }
+        PlayGlyph(now, 78.dp)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (now.live) GlyphButton(R.drawable.ph_skip_forward_fill, "Next station", Modifier.size(56.dp), size = 26.dp) { PlayerLink.next() } else SkipButton(settings.skip_forward, back = false, size = 64.dp) { PlayerLink.forward() }
+        }
+    }
+    Spacer(Modifier.height(if (roomy) 20.dp else 4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (now.live) Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally) else Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        if (!now.live) Tool(PlaybackService.speedName(now.speed), "Speed", null, now.speed != 1f) { onSheet("speed") }
+        Tool(sleepLeft(now), "Sleep timer", if (now.sleepAt > 0 || now.sleepEnd) R.drawable.ph_moon_fill else R.drawable.ph_moon, now.sleepAt > 0 || now.sleepEnd) { onSheet("sleep") }
+        if (now.live) {
+            if (x?.homepage?.startsWith("http") == true) Tool("Website", "Station website", R.drawable.ph_arrow_square_out, false) { open(context, x.homepage) }
+        } else {
+            Tool("Notes", "Episode notes", R.drawable.ph_note, false) { onEpisode(now.media.removePrefix("ep:")) }
+            Tool("Done", "Mark played and go on", R.drawable.ph_check_circle, false) { PlayerLink.done() }
+        }
+    }
+}
+
+@Composable
+private fun sleepLeft(now: Now): String {
+    if (now.sleepEnd) return "At end"
+    if (now.sleepAt == 0L) return "Sleep"
+    var left by remember(now.sleepAt) { mutableLongStateOf(now.sleepAt - android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(now.sleepAt) {
+        while (left > 0) {
+            left = now.sleepAt - android.os.SystemClock.elapsedRealtime()
+            delay(1000)
+        }
+    }
+    return clock(left)
+}
+
+@Composable
+private fun Tool(text: String, label: String, icon: Int?, lit: Boolean, onClick: () -> Unit) {
+    val tint = if (lit) sedge.accent else sedge.ink
+    Column(
+        Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).widthIn(min = 68.dp).heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 6.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "$label, $text" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.height(26.dp), contentAlignment = Alignment.Center) {
+            if (icon != null) Glyph(icon, null, size = 23.dp, tint = tint) else Text(text, style = MaterialTheme.typography.titleMedium.steady, color = tint)
+        }
+        Text(if (icon != null) text else label, style = MaterialTheme.typography.labelSmall.steady, color = if (lit) sedge.accent else sedge.muted, maxLines = 1)
+    }
+}
+
+/** A slim bar with a small knob. The time follows the finger, and playback jumps on release. */
+@Composable
+private fun SeekBar(now: Now, x: Playable?) {
+    val at by rememberPosition()
+    val length = if (now.duration > 0) now.duration else (x?.duration ?: 0) * 1000
+    var held by remember { mutableFloatStateOf(-1f) }
+    val shown = if (held >= 0) (held * length).toLong() else at
+    val touch = remember { MutableInteractionSource() }
+    val dragging by touch.collectIsDraggedAsState()
+    val thick by animateDpAsState(if (dragging) 6.dp else 4.dp, label = "bar")
+    val knob by animateDpAsState(if (dragging) 18.dp else 12.dp, label = "knob")
+    val (full, empty) = sedge.accent to sedge.soft
+    Column {
+        Slider(
+            value = if (length > 0) (shown.toFloat() / length).coerceIn(0f, 1f) else 0f,
+            onValueChange = { held = it },
+            onValueChangeFinished = { if (held >= 0) PlayerLink.seek((held * length).toLong()); held = -1f },
+            enabled = length > 0,
+            interactionSource = touch,
+            modifier = Modifier.fillMaxWidth().height(36.dp).semantics { contentDescription = "Position"; stateDescription = "${clock(shown)} of ${clock(length)}" },
+            thumb = { Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(knob).clip(CircleShape).background(full)) } },
+            track = { s ->
+                Box(Modifier.fillMaxWidth().height(thick).drawBehind {
+                    val r = CornerRadius(size.height / 2)
+                    drawRoundRect(empty, cornerRadius = r)
+                    drawRoundRect(full, size = Size(size.width * s.value, size.height), cornerRadius = r)
+                })
+            },
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(clock(shown), style = MaterialTheme.typography.labelSmall.steady, color = sedge.muted)
+            Text(if (length > 0) "-" + clock(length - shown) else "", style = MaterialTheme.typography.labelSmall.steady, color = sedge.muted)
+        }
+    }
+}
+
+@Composable
+private fun SpeedSheet(now: Now, onClose: () -> Unit) {
+    val set = { x: Float -> PlayerLink.speed((Math.round(x * 20) / 20f).coerceIn(0.5f, 3f)) }
+    ModalBottomSheet(onClose, containerColor = sedge.popover) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Speed", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Pill("−", label = "Slower") { set(now.speed - 0.05f) }
+                Text(PlaybackService.speedName(now.speed), Modifier.width(128.dp), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+                Pill("+", label = "Faster") { set(now.speed + 0.05f) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { PlaybackService.SPEEDS.forEach { s -> Choice(PlaybackService.speedName(s), kotlin.math.abs(now.speed - s) < 0.01f) { set(s) } } }
+            Text("Used for every episode. Radio always plays at normal speed.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = sedge.muted, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun SleepSheet(now: Now, onClose: () -> Unit) {
+    val on = now.sleepAt > 0 || now.sleepEnd
+    ModalBottomSheet(onClose, containerColor = sedge.popover) {
+        Column(Modifier.padding(bottom = 20.dp)) {
+            Text("Sleep timer", Modifier.fillMaxWidth().padding(bottom = 6.dp), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            if (on) PickRow("Turn off", false) { PlayerLink.sleep(0); onClose() }
+            if (!now.live) PickRow("When this episode ends", now.sleepEnd) { PlayerLink.sleep(PlaybackService.AT_END); onClose() }
+            listOf(10, 20, 30, 45, 60).forEach { m -> PickRow(if (m == 60) "In 1 hour" else "In $m minutes", false) { PlayerLink.sleep(m); onClose() } }
+        }
+    }
+}
+
+@Composable
+fun EpisodeSheet(id: String, now: Now, bars: SnackbarHostState, onShow: (String) -> Unit, onClose: () -> Unit) {
+    val page = rememberLoaded("episode:$id") { Finch.get<Episode>("episode", "id" to id) }
+    val context = LocalContext.current
+    var listing by rememberSaveable { mutableStateOf(false) }
+    if (listing) PlaylistSheet(id) { listing = false }
+    ModalBottomSheet(onClose, containerColor = sedge.popover) {
+        val e = page.value
+        if (e == null) {
+            Waiting(page, Modifier.fillMaxHeight(0.5f))
+            return@ModalBottomSheet
+        }
+        Box {
+        LazyColumn(contentPadding = ListEnd) {
+            item {
+                Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Cover(e.image, e.show, Modifier.size(76.dp), round = 12.dp, letter = 32)
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(e.show, Modifier.clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Open show") { onShow(e.feed) }.padding(vertical = 4.dp), style = MaterialTheme.typography.titleSmall, color = sedge.accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(day(e.date).ifEmpty { null }, e.size.takeIf { it > 1_000_000 }?.let { megabytes(it) }, if (e.video) "Video, plays its sound" else null).joinToString("  ·  "),
+                            style = MaterialTheme.typography.bodySmall, color = sedge.muted,
+                        )
+                    }
+                }
+                Text(e.title, Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = MaterialTheme.typography.headlineSmall)
+                Row(Modifier.padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PlayPill(e, now)
+                    Spacer(Modifier.weight(1f))
+                    DownloadMark(e) { Act.download(context, e) }
+                    GlyphButton(if (e.queued) R.drawable.ph_queue else R.drawable.ph_list_plus, if (e.queued) "Remove from Up Next" else "Add to Up Next", size = 22.dp, tint = if (e.queued) sedge.accent else sedge.muted) { Act.queue(context, e) }
+                    PlayedMark(e, 22.dp)
+                    GlyphButton(R.drawable.ph_share_network, "Share", size = 21.dp, tint = sedge.muted) { share(context, "${e.title} (${e.show})", e.link) }
+                }
+                Row(Modifier.padding(start = 14.dp)) {
+                    QuietButton("Add to playlist") { listing = true }
+                    if (!e.queued) QuietButton("Play next") { Act.playNext(context, e) }
+                }
+                Rule(Modifier.padding(vertical = 8.dp))
+                Notes(e.notes.ifEmpty { "This episode has no notes." }) { PlayerLink.play(e.media, at = it) }
+            }
+        }
+            // The sheet covers the page's own notices.
+            Notices(bars, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        }
+    }
+}

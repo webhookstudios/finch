@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <include domain="file" path="finch/library.json" />
+    <include domain="file" path="finch/settings.json" />
+    <include domain="file" path="finch/mobile.json" />
+</full-backup-content>
