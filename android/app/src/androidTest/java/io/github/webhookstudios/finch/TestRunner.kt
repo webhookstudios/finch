@@ -51,6 +51,8 @@ object TestServer {
     lateinit var tone: ByteArray
     /** While true, radio connections are cut and new ones refused, as in a tunnel. */
     @Volatile var tunnel = false
+    /** While true, episodes stop forty seconds short of what they claim to be. */
+    @Volatile var cut = false
     val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
 
     fun start() {
@@ -78,9 +80,11 @@ object TestServer {
     }
 
     private fun file(out: OutputStream, body: ByteArray, type: String, from: Int) {
+        val end = if (cut && type == "audio/wav") body.size - 40 * RATE * 2 else body.size
+        if (from >= end) return out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         val head = if (from > 0) "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes $from-${body.size - 1}/${body.size}\r\n" else "HTTP/1.1 200 OK\r\n"
         out.write("${head}Content-Type: $type\r\nAccept-Ranges: bytes\r\nContent-Length: ${body.size - from}\r\nConnection: close\r\n\r\n".toByteArray())
-        out.write(body, from, body.size - from)
+        out.write(body, from, end - from)
     }
 
     private fun header(bytes: Int) = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {

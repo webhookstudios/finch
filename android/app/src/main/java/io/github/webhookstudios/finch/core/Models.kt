@@ -28,7 +28,7 @@ data class Episode(
     val media get() = "ep:$id"
     val started get() = !played && pos > 5
     val fraction get() = if (duration > 0) (pos / duration).toFloat().coerceIn(0f, 1f) else 0f
-    val left get() = if (started && duration > pos) duration - pos.toLong() else duration
+    val left get() = if (started) (duration - pos.toLong()).coerceAtLeast(0) else duration
 }
 
 @Serializable

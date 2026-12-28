@@ -17,6 +17,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.metadata.icy.IcyInfo
@@ -64,6 +65,7 @@ class PlaybackService : MediaLibraryService() {
     private var retries = 0
     private var retry: Job? = null
     private var pausedAt = 0L
+    private var leftAt: Pair<String, Long>? = null
     private lateinit var network: ConnectivityManager
     private val online = MutableStateFlow(false)
     private val watchNetwork = object : ConnectivityManager.NetworkCallback() {
@@ -112,7 +114,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             while (true) {
                 delay(5000)
-                if (exo.isPlaying) keepPlace()
+                if (exo.isPlaying) keepPlace(left = false)
             }
         }
         scope.launch {
@@ -179,9 +181,17 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun keepPlace(id: String? = episode, at: Long = exo.currentPosition, of: Long = length) {
+    /** With [left], it isn't playing on: when next to nothing remained, that makes it done. */
+    private fun keepPlace(id: String? = episode, at: Long = exo.currentPosition, of: Long = length, left: Boolean = true) {
         if (id == null || at < 1000) return
-        Finch.scope.launch { runCatching { Finch.ask("place", "id" to id, "pos" to at / 1000.0, "duration" to of / 1000.0) } }
+        // Said once. By the time something else plays, it may have been marked as unplayed again.
+        val spot = if (left) id to at else null
+        if (left && spot == leftAt) return
+        leftAt = spot
+        Finch.scope.launch {
+            runCatching { Finch.ask("place", "id" to id, "pos" to at / 1000.0, "duration" to of / 1000.0, "left" to left) }
+            if (left) Finch.changed()
+        }
     }
 
     private inner class Watcher : Player.Listener {
@@ -224,7 +234,8 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
             } else {
-                keepPlace()
+                // Also when it only loads, after a jump for example.
+                keepPlace(left = !exo.playWhenReady || exo.playbackState == Player.STATE_IDLE)
                 Finch.changed()
             }
         }
@@ -267,7 +278,10 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             val next = runCatching { Finch.act("finished", "id" to id).text }.getOrDefault("")
             noted = ""
-            if (next.isNotEmpty() && !stop) play(next) else exo.clearMediaItems()
+            if (next.isNotEmpty() && !stop) return@launch play(next)
+            exo.clearMediaItems()
+            // Preparing nothing is how an old error is put away.
+            if (exo.playerError != null) exo.prepare()
         }
     }
 
@@ -287,6 +301,10 @@ class PlaybackService : MediaLibraryService() {
         val item = exo.currentMediaItem ?: return
         val live = item.mediaId.startsWith("st:")
         val started = noted == item.mediaId
+        // Servers say "there's nothing there" in one of two ways.
+        val past = error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ||
+            generateSequence<Throwable>(error) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException && it.responseCode == 416 }
+        val nearlyOver = length > 30_000 && exo.currentPosition >= length - 10_000
         val connection = error.errorCode in 2000..2002 || (live && started && error.errorCode in 2000..2999)
         when {
             error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
@@ -298,8 +316,12 @@ class PlaybackService : MediaLibraryService() {
                 exo.setMediaItem(item.buildUpon().setMimeType(MimeTypes.APPLICATION_M3U8).build())
                 exo.prepare()
             }
+            // It played up to where the file stops, which can be well before the length it claims. That's
+            // its end, so on to the next, or out of the player. Never back to the start. Any trouble in the
+            // last seconds is the end too.
+            !live && started && (past || nearlyOver) -> ended()
             // The publisher swapped the file for a shorter one while this was away.
-            !live && error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE -> {
+            !live && past -> {
                 exo.seekTo(0)
                 exo.prepare()
             }

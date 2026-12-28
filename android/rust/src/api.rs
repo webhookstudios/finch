@@ -211,9 +211,7 @@ pub fn run(method: &str, a: &Value) -> Answer {
         "place" => {
             let p = Place { id: s(a, "id").into(), pos: a["pos"].as_f64().unwrap_or(0.0), duration: a["duration"].as_f64().unwrap_or(0.0) };
             let mut c = core()?;
-            c.lib.set_position(&p.id, p.pos, p.duration);
-            // Close to the end counts as heard.
-            c.heard(&p.id);
+            c.place(&p, a["left"] == true);
             c.write("place.json", &p);
             Value::Null
         }
@@ -394,7 +392,7 @@ fn episode_json(c: &Core, l: &Loose) -> Value {
         "image": if e.image.is_empty() { &l.image } else { &e.image },
         "show_image": l.image,
         "date": e.date,
-        "duration": e.duration,
+        "duration": c.length(&e.id, e.duration as i64).round() as i64,
         "size": e.size,
         "video": e.is_video(),
         "pos": st.pos.unwrap_or(0.0),

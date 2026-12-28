@@ -39,7 +39,12 @@ pub struct Mobile {
     pub auto: Vec<String>,
     /// When a downloaded episode was heard, in seconds since 1970.
     pub heard: HashMap<String, i64>,
+    /// How long started episodes really are, in seconds. Feeds often leave out the ads in them.
+    pub lengths: HashMap<String, f64>,
 }
+
+/// What's left when an episode counts as done, in seconds.
+const END: f64 = 10.0;
 
 /// Where playback is, written every few seconds. Saving the whole library that often would be
 /// slow and wear on the phone's storage, so this small file covers the time in between.
@@ -84,13 +89,15 @@ pub fn start(data: PathBuf, country: &str) {
             }
             settings.save(&data);
         }
-        let mut lib = Library::load(&data);
-        if let Some(p) = std::fs::read(data.join("place.json")).ok().and_then(|b| serde_json::from_slice::<Place>(&b).ok()) {
-            lib.set_position(&p.id, p.pos, p.duration);
-        }
+        let lib = Library::load(&data);
         let mobile = std::fs::read(data.join("mobile.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         std::thread::spawn(save_loop);
-        Mutex::new(Core { lib, settings, mobile, data, previews: Vec::new(), stations: HashMap::new() })
+        let mut c = Core { lib, settings, mobile, data, previews: Vec::new(), stations: HashMap::new() };
+        if let Some(p) = std::fs::read(c.data.join("place.json")).ok().and_then(|b| serde_json::from_slice::<Place>(&b).ok()) {
+            c.place(&p, true);
+        }
+        c.finish_ended();
+        Mutex::new(c)
     });
 }
 
@@ -132,11 +139,46 @@ fn save_loop() {
 
 impl Core {
     pub fn save(&mut self) {
+        let lib = &self.lib;
+        self.mobile.lengths.retain(|id, _| lib.st(id).pos.is_some());
         self.lib.save();
         if !self.lib.is_dirty() {
             let _ = std::fs::remove_file(self.data.join("place.json"));
         }
         self.write("mobile.json", &self.mobile);
+    }
+
+    /// How long an episode is: what the player found, or else what its feed says. 0 when neither knows.
+    pub fn length(&self, id: &str, listed: i64) -> f64 {
+        self.mobile.lengths.get(id).copied().unwrap_or(listed as f64)
+    }
+
+    /// Notes how far an episode is. One that's `left` with next to nothing to go counts as done.
+    pub fn place(&mut self, p: &Place, left: bool) {
+        if p.duration > 0.0 {
+            self.mobile.lengths.insert(p.id.clone(), p.duration);
+        }
+        let listed = self.episode(&p.id).map(|l| l.episode.duration as i64).unwrap_or(0);
+        let length = self.length(&p.id, listed);
+        let over = length > 30.0 && p.pos >= length - END;
+        let played = self.lib.st(&p.id).played;
+        if over && (left || played) {
+            self.lib.mark_played(&p.id, true);
+            if !played {
+                touched();
+            }
+        } else {
+            self.lib.set_position(&p.id, p.pos, 0.0);
+        }
+        self.heard(&p.id);
+    }
+
+    /// Episodes left at their end before that counted as done.
+    fn finish_ended(&mut self) {
+        let going: Vec<(String, f64)> = self.lib.state.iter().filter(|(_, st)| !st.played).filter_map(|(id, st)| Some((id.clone(), st.pos.filter(|p| *p > 5.0)?))).collect();
+        for (id, pos) in going {
+            self.place(&Place { id, pos, duration: 0.0 }, true);
+        }
     }
 
     pub fn write(&self, name: &str, value: &impl Serialize) {

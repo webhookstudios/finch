@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.webhookstudios.finch"
         minSdk = 26
         targetSdk = 36
-        versionCode = 103
-        versionName = "1.0.3"
+        versionCode = 104
+        versionName = "1.0.4"
         testInstrumentationRunner = "io.github.webhookstudios.finch.TestRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

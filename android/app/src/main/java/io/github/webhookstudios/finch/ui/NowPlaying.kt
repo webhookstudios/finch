@@ -1,5 +1,7 @@
 package io.github.webhookstudios.finch.ui
 
+import kotlinx.coroutines.Job
+import androidx.compose.animation.core.animate
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -130,31 +132,50 @@ private const val FAR = 0.45f
 @Composable
 private fun SwipeAway(media: String, drag: Modifier, content: @Composable () -> Unit) {
     var width by remember { mutableIntStateOf(0) }
-    val slid = remember { Animatable(0f) }
+    // Set straight from the finger. Queued up instead, its last move would arrive after the lift and call the rest off.
+    var slid by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    var leaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val touch = LocalHapticFeedback.current
-    val far by remember { derivedStateOf { width > 0 && -slid.value >= width * FAR } }
-    LaunchedEffect(media) { if (media.isNotEmpty()) slid.snapTo(0f) }
+    val far by remember { derivedStateOf { width > 0 && -slid >= width * FAR } }
+    LaunchedEffect(media) {
+        if (media.isEmpty()) return@LaunchedEffect
+        settling?.cancel()
+        leaving = false
+        slid = 0f
+    }
     LaunchedEffect(far) { if (far) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
     Box(
         Modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }.then(drag)
             .draggable(
-                rememberDraggableState { by ->
-                    scope.launch { slid.snapTo((slid.value + by).coerceIn(-width.toFloat(), 0f)) }
-                },
+                rememberDraggableState { by -> if (!leaving) slid = (slid + by).coerceIn(-width.toFloat(), 0f) },
                 Orientation.Horizontal,
+                onDragStarted = { if (!leaving) settling?.cancel() },
                 onDragStopped = {
-                    if (far) {
-                        slid.animateTo(-width.toFloat(), tween(160))
-                        PlayerLink.dismiss()
-                    } else slid.animateTo(0f, spring(dampingRatio = 0.8f))
+                    if (!leaving) {
+                        val gone = far
+                        leaving = gone
+                        settling = scope.launch {
+                            try {
+                                if (gone) animate(slid, -width.toFloat(), animationSpec = tween(160)) { x, _ -> slid = x }
+                            } finally {
+                                // Whatever cuts the slide short, letting go here removes it, unless something else plays by now.
+                                if (gone && PlayerLink.now.value.media == media) PlayerLink.dismiss()
+                            }
+                            // The bar closes over this. If it's still here after all, it comes back.
+                            if (gone) delay(1000)
+                            leaving = false
+                            animate(slid, 0f, animationSpec = spring(dampingRatio = 0.8f)) { x, _ -> slid = x.coerceAtMost(0f) }
+                        }
+                    }
                 },
             )
             .semantics { customActions = listOf(CustomAccessibilityAction("Remove from the player") { PlayerLink.dismiss(); true }) },
     ) {
-        if (slid.value < 0f) {
+        if (slid < 0f) {
             // Redder the further it's pulled, and fully red exactly when letting go removes it.
-            val pull = if (width > 0) (-slid.value / (width * FAR)).coerceIn(0f, 1f) else 0f
+            val pull = if (width > 0) (-slid / (width * FAR)).coerceIn(0f, 1f) else 0f
             // The theme's own is a pale pink in the dark.
             val red = Color(0xFFB3261E)
             val ink = lerp(sedge.muted, Color.White, pull)
@@ -166,7 +187,7 @@ private fun SwipeAway(media: String, drag: Modifier, content: @Composable () -> 
                 Glyph(R.drawable.ph_x, null, Modifier.scale(0.8f + 0.3f * pull), size = 20.dp, tint = ink)
             }
         }
-        Box(Modifier.offset { IntOffset(slid.value.toInt(), 0) }) { content() }
+        Box(Modifier.offset { IntOffset(slid.toInt(), 0) }) { content() }
     }
 }
 

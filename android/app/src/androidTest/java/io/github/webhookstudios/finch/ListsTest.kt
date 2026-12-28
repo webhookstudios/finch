@@ -233,6 +233,71 @@ class ListsTest : CarSeat() {
         }
     }
 
+    /** Left with ten seconds or less to go, it's done, going by how long the audio really is. */
+    @Test
+    fun leftAtTheEndCountsAsDone() = runBlocking {
+        fun play(id: String, name: String, to: Long) {
+            car.transportControls.playFromMediaId("ep:$id", null)
+            until("$name plays") { playing && title == name }
+            Thread.sleep(500)
+            car.transportControls.seekTo(to)
+            until("$name at $to") { playing && at >= to }
+        }
+        Finch.act("clear_queue")
+        // Its feed says 100 seconds, but there are 200.
+        play("monday", "Monday", 120_000)
+        car.transportControls.pause()
+        wait("its place and its real length") { episode2("monday").run { pos >= 120 && duration == 200L } }
+        assertFalse(episode2("monday").played)
+        assertTrue(episode2("monday").left in 70..80)
+        // Paused close to the end.
+        play("monday", "Monday", 192_000)
+        car.transportControls.pause()
+        wait("paused at the end") { episode2("monday").played }
+
+        // Left for something else: with too much to go, then with little.
+        play("owls", "Owls", 180_000)
+        play("dusk", "Finches at dusk", 10_000)
+        delay(1000)
+        assertFalse(episode2("owls").played)
+        play("owls", "Owls", 191_500)
+        car.transportControls.playFromMediaId("ep:dusk", null)
+        wait("left at the end") { episode2("owls").played }
+
+        // Taken out of the player.
+        play("dusk", "Finches at dusk", 191_500)
+        car.transportControls.stop()
+        wait("stopped at the end") { episode2("dusk").played }
+    }
+
+    /** Files that stop short of what they claim to be: they're over, and don't begin again. */
+    @Test
+    fun aFileThatStopsShortIsOver() = runBlocking {
+        Finch.act("clear_queue")
+        Finch.act("enqueue", "id" to "dusk")
+        TestServer.cut = true
+        try {
+            car.transportControls.playFromMediaId("ep:owls", null)
+            until("owls") { playing && title == "Owls" }
+            car.transportControls.seekTo(152_000)
+            until("near the end") { playing && at >= 152_000 }
+            // Up Next takes over.
+            until("the next one", 40) { playing && title == "Finches at dusk" }
+            assertTrue(episode2("owls").played)
+            car.transportControls.seekTo(152_000)
+            until("near its end") { playing && at >= 152_000 }
+            // And with nothing next, the player empties.
+            until("an empty player", 40) { PlaybackService.playing.isEmpty() }
+            assertTrue(episode2("dusk").played)
+            delay(3000)
+            assertEquals("", PlaybackService.playing)
+            assertFalse(playing)
+            assertFalse("no error is left behind", state == android.media.session.PlaybackState.STATE_ERROR)
+        } finally {
+            TestServer.cut = false
+        }
+    }
+
     private suspend fun episode2(id: String) = Finch.get<Episode>("episode", "id" to id)
 
     private suspend fun wait(what: String, seconds: Int = 25, check: suspend () -> Boolean) {
