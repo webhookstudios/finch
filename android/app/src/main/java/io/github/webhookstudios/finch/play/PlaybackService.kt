@@ -502,7 +502,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackResumption(s: MediaSession, c: MediaSession.ControllerInfo, isForPlayback: Boolean) = scope.future {
-            ready(Finch.get<Playable>("last").media)
+            // Play on a headset or in the car: what was left off, or what's next when that was heard to the end.
+            ready(if (isForPlayback) Finch.ask("voice", "q" to "").text else Finch.get<Playable>("last").media)
         }
 
         override fun onGetLibraryRoot(s: MediaLibrarySession, c: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =

@@ -165,13 +165,44 @@ object PlayerLink {
     fun sleep(minutes: Int) = send(PlaybackService.SLEEP, bundleOf(PlaybackService.VALUE to minutes))
     fun favorite() = send(PlaybackService.FAVORITE)
     fun done() = send(PlaybackService.DONE)
-    fun stop() = use { closed = true; it.stop(); it.clearMediaItems() }
+    fun stop() = use {
+        closed = true
+        it.stop()
+        it.clearMediaItems()
+        doing { Finch.act("leave_off", "media" to "") }
+    }
+
+    /** Swiped away. Undo puts it back, paused where it was. */
+    fun dismiss() {
+        val media = _now.value.media
+        if (media.isEmpty()) return
+        stop()
+        say("Removed from the player", "Undo") {
+            Finch.act("leave_off", "media" to media)
+            withContext(Dispatchers.Main) {
+                closed = false
+                use { if (it.mediaItemCount == 0) it.setMediaItem(MediaItem.Builder().setMediaId(media).build()) }
+            }
+        }
+    }
+
+    /** Marked as played while it sat paused in the player: it's done, so the player goes. One that's playing goes on. */
+    suspend fun closeIfDone() {
+        fun paused() = _now.value.takeIf { it.media.startsWith("ep:") && !it.wantsToPlay }?.media
+        val media = paused() ?: return
+        val done = runCatching { Finch.get<io.github.webhookstudios.finch.core.Episode>("episode", "id" to media.removePrefix("ep:")) }.getOrNull()?.played == true
+        withContext(Dispatchers.Main) { if (done && paused() == media) stop() }
+    }
 
     /** Picks up where things were left the last time, without starting to play. */
     suspend fun offerLastWhenReady() {
-        if (closed) return
-        val last = runCatching { Finch.get<io.github.webhookstudios.finch.core.Playable>("last") }.getOrNull() ?: return
+        val last = if (closed) null else runCatching { Finch.get<io.github.webhookstudios.finch.core.Playable>("last") }.getOrNull()
         withContext(Dispatchers.Main) {
+            if (last == null) {
+                // It may have ended while Finch was out of sight, so show what's there now, if anything.
+                if (player != null || whenReady == null) use(::read)
+                return@withContext
+            }
             // Something chosen in the meantime wins.
             if (player != null || whenReady == null) use { if (it.mediaItemCount == 0) it.setMediaItem(MediaItem.Builder().setMediaId(last.media).build()) }
         }

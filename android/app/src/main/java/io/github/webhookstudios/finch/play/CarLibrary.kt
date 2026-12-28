@@ -10,6 +10,8 @@ import io.github.webhookstudios.finch.core.Home
 import io.github.webhookstudios.finch.core.Playlist
 import io.github.webhookstudios.finch.core.Radio
 import io.github.webhookstudios.finch.core.Show
+import io.github.webhookstudios.finch.core.byShow
+import io.github.webhookstudios.finch.core.ofShow
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -38,13 +40,14 @@ object CarLibrary {
         LISTEN -> Items.folder(id, "Listen", art = Items.drawable("ph_headphones_fill"), type = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED, playable = LIST)
         SHOWS -> Items.folder(id, "Shows", art = Items.drawable("ph_squares_four_fill"), type = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS, browsable = GRID)
         RADIO -> Items.folder(id, "Radio", art = Items.drawable("ph_radio_fill"), type = MediaMetadata.MEDIA_TYPE_FOLDER_RADIO_STATIONS, playable = GRID)
-        else -> Items.folder(id, "Downloads", art = Items.drawable("ph_download_simple_fill"), type = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS, playable = LIST)
+        else -> Items.folder(id, "Downloads", art = Items.drawable("ph_download_simple_fill"), type = MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS, browsable = GRID)
     }
 
     /** One item by id, or null when it's gone. */
     suspend fun item(id: String): MediaItem? = when {
         id == ROOT || id == RECENT -> root(id == RECENT)
         id in TABS -> tab(id)
+        id.startsWith("dl:") -> downloads().ofShow(id.removePrefix("dl:")).byShow("az").firstOrNull()?.let(Items::downloads)
         id.startsWith("show:") -> Items.show(Finch.get<Show>("show", "feed" to id.removePrefix("show:")))
         id.startsWith("pl:") && '/' !in id -> Items.playlist(Finch.get<Playlist>("playlist", "id" to id.removePrefix("pl:")))
         id.startsWith("pl:") -> Items.playable(Finch.get("resolve", "media" to "ep:" + id.substringAfter('/')))
@@ -61,7 +64,8 @@ object CarLibrary {
             lists + Finch.get<List<Show>>("shows").sortedByDescending { it.fresh > 0 }.map { Items.show(it, if (lists.isEmpty()) null else "Shows") }
         }
         id == RADIO -> radio()
-        id == DOWNLOADS -> Finch.get<Downloaded>("downloaded").episodes.filter { it.downloaded }.take(MOST).map { Items.episode(it) }
+        id == DOWNLOADS -> downloads().byShow(Finch.settings.value.show_sort).map(Items::downloads)
+        id.startsWith("dl:") -> downloads().ofShow(id.removePrefix("dl:")).take(MOST).map { Items.episode(it, underShow = true) }
         id.startsWith("pl:") -> Finch.get<Playlist>("playlist", "id" to id.removePrefix("pl:")).let { p -> p.items.take(MOST).map { Items.episode(it, from = p) } }
         id.startsWith("show:") -> {
             val show = Finch.get<Show>("show", "feed" to id.removePrefix("show:"))
@@ -71,6 +75,9 @@ object CarLibrary {
         }
         else -> null
     }
+
+    /** What's on the phone already. What's still on its way can't be counted on in a car. */
+    private suspend fun downloads() = Finch.get<Downloaded>("downloaded").episodes.filter { it.downloaded }
 
     private suspend fun listen(): List<MediaItem> {
         val home = Finch.get<Home>("home")

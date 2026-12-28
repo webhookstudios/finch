@@ -62,6 +62,16 @@ object Items {
         group = group,
     )
 
+    /** A show's tile in Downloads, which opens only what's on the phone. */
+    fun downloads(x: Show): MediaItem = folder(
+        id = "dl:${x.feed}",
+        title = x.title,
+        subtitle = if (x.episodes == 1) "1 episode" else "${x.episodes} episodes",
+        art = ArtProvider.uri(x.image, x.title),
+        type = MediaMetadata.MEDIA_TYPE_PODCAST,
+        playable = MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM,
+    )
+
     fun playlist(x: Playlist, group: String? = null): MediaItem = folder(
         id = x.media,
         title = x.name,

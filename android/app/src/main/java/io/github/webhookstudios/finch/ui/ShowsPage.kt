@@ -67,6 +67,9 @@ import androidx.compose.ui.zIndex
 import androidx.core.net.toUri
 import io.github.webhookstudios.finch.R
 import io.github.webhookstudios.finch.core.Downloaded
+import io.github.webhookstudios.finch.core.byShow
+import io.github.webhookstudios.finch.core.ofShow
+import io.github.webhookstudios.finch.core.sorted
 import io.github.webhookstudios.finch.core.Episode
 import io.github.webhookstudios.finch.core.Finch
 import io.github.webhookstudios.finch.core.Show
@@ -76,16 +79,6 @@ import kotlinx.coroutines.delay
 
 val SHOW_SORTS = listOf("az" to "Name, A to Z", "za" to "Name, Z to A", "recent" to "Recently updated", "left" to "Most left to play")
 val BADGES = listOf("new" to "New episodes", "left" to "Episodes left to play")
-
-private fun List<Show>.sorted(by: String): List<Show> {
-    val names = sortedBy { it.title.lowercase() }
-    return when (by) {
-        "za" -> names.reversed()
-        "recent" -> names.sortedByDescending { it.newest }
-        "left" -> names.sortedByDescending { it.left }
-        else -> names
-    }
-}
 
 @Composable
 fun ShowsPage(go: Go) {
@@ -294,7 +287,7 @@ fun share(context: android.content.Context, title: String, link: String) {
 fun DownloadsPage(go: Go) {
     val page = rememberLoaded("downloaded") { Finch.get<Downloaded>("downloaded") }
     val sort = rememberSettings().show_sort
-    val shows = remember(page.value, sort) { page.value?.episodes?.groupBy { it.from }?.map { (feed, e) -> Show(feed, e[0].show, image = e[0].show_image, episodes = e.size, left = e.count { !it.played }, newest = e.maxOf { it.date }) }?.sorted(sort) }
+    val shows = remember(page.value, sort) { page.value?.episodes?.byShow(sort) }
     Column(Modifier.fillMaxSize()) {
         BackBar("Downloads", go) {
             page.value?.bytes?.takeIf { it > 0 }?.let { Text(megabytes(it), Modifier.padding(end = 4.dp), style = MaterialTheme.typography.bodySmall, color = sedge.muted) }
@@ -308,16 +301,13 @@ fun DownloadsPage(go: Go) {
     }
 }
 
-/** The show an episode belongs to, also when there's no subscription to it. */
-private val Episode.from get() = feed.ifEmpty { show }
-
 /** A show's page with only what's downloaded, or on its way. */
 @Composable
 fun DownloadedShowPage(feed: String, go: Go) {
     val page = rememberLoaded("downloaded") { Finch.get<Downloaded>("downloaded") }
     val now by rememberNow()
     val context = LocalContext.current
-    val list = remember(page.value) { page.value?.episodes?.filter { it.from == feed }?.sortedByDescending { it.date } }
+    val list = remember(page.value) { page.value?.episodes?.ofShow(feed) }
     // Stays up when the last one is removed.
     var show by rememberSaveable { mutableStateOf("") }
     var image by rememberSaveable { mutableStateOf("") }

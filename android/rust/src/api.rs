@@ -228,10 +228,16 @@ pub fn run(method: &str, a: &Value) -> Answer {
         }
         "last" => {
             let c = core()?;
-            match c.mobile.last.as_str() {
+            match left_off(&c) {
                 "" => Value::Null,
                 last => resolve(&c, last).unwrap_or(Value::Null),
             }
+        }
+        // Taken out of the player by hand, so it isn't offered again; or put back, with Undo.
+        "leave_off" => {
+            core()?.mobile.last = s(a, "media").to_string();
+            touched();
+            Value::Null
         }
         "neighbor" => json!(neighbor(&*core()?, s(a, "media"), a["step"].as_i64().unwrap_or(1))),
         "voice" => voice(s(a, "q"))?,
@@ -644,6 +650,15 @@ fn resolve(c: &Core, media: &str) -> Answer {
     Ok(v)
 }
 
+/// What was in the player last, or nothing if it was heard to the end. Starting a heard
+/// episode again makes it unheard, so one that's played is done.
+fn left_off(c: &Core) -> &str {
+    match c.mobile.last.strip_prefix("ep:") {
+        Some(id) if c.lib.st(id).played => "",
+        _ => &c.mobile.last,
+    }
+}
+
 fn started(media: &str) -> Result<(), String> {
     let mut c = core()?;
     if let Some(id) = media.strip_prefix("ep:") {
@@ -745,7 +760,7 @@ fn voice(q: &str) -> Answer {
     {
         let c = core()?;
         if q.trim().is_empty() {
-            let next = [c.mobile.last.clone()]
+            let next = [left_off(&c).to_string()]
                 .into_iter()
                 .filter(|m| !m.is_empty() && resolve(&c, m).is_ok())
                 .chain(c.lib.queue.first().map(|q| format!("ep:{q}")))

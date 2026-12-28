@@ -8,6 +8,8 @@ import io.github.webhookstudios.finch.core.Playlist
 import io.github.webhookstudios.finch.core.Show
 import io.github.webhookstudios.finch.core.text
 import io.github.webhookstudios.finch.play.PlaybackService
+import io.github.webhookstudios.finch.ui.Act
+import io.github.webhookstudios.finch.ui.PlayerLink
 import io.github.webhookstudios.finch.work.Jobs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -82,6 +84,41 @@ class ListsTest : CarSeat() {
         assertTrue(Finch.get<io.github.webhookstudios.finch.core.Playable>("resolve", "media" to "ep:owls").uri.startsWith("/"))
     }
 
+    /** The car's Downloads tab: a tile for each show, like on the phone, then only what's downloaded of it. */
+    @Test
+    fun downloadsAreTilesInTheCar() = runBlocking {
+        Finch.set("wifi_only" to false)
+        try {
+            assertEquals(0, children("tab/downloads").size)
+            Jobs.download(context, listOf("monday", "short", "owls"))
+            wait("downloaded") { listOf("monday", "short", "owls").all { episode2(it).downloaded } }
+
+            Finch.set("show_sort" to "az")
+            val tiles = children("tab/downloads")
+            assertEquals(listOf("Morning News Daily", "The Bird Hour"), tiles.map { it.description.title })
+            assertEquals(listOf("1 episode", "2 episodes"), tiles.map { it.description.subtitle })
+            assertTrue(tiles.all { it.isBrowsable && !it.isPlayable && it.description.iconUri != null })
+            // A grid, as the Shows tab is.
+            val grid = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
+            val tabs = children(browser.root).associateBy { it.mediaId }
+            assertEquals(2, tabs["tab/downloads"]!!.description.extras!!.getInt(grid))
+            // In the order chosen on the phone.
+            Finch.set("show_sort" to "za")
+            assertEquals(listOf("The Bird Hour", "Morning News Daily"), children("tab/downloads").map { it.description.title })
+
+            // The third episode of this show isn't on the phone, so it isn't here.
+            val inside = children(tiles[1].mediaId!!)
+            assertEquals(setOf("A very short one", "Owls"), inside.map { it.description.title }.toSet())
+            car.transportControls.playFromMediaId(inside.first { it.description.title == "Owls" }.mediaId, null)
+            until("a download from its tile") { playing && title == "Owls" }
+
+            Finch.act("download_delete", "id" to "monday")
+            assertEquals(listOf("The Bird Hour"), children("tab/downloads").map { it.description.title })
+        } finally {
+            Finch.set("show_sort" to "az")
+        }
+    }
+
     @Test
     fun heardDownloadsGoButNotWhatIsPlaying() = runBlocking {
         Finch.set("wifi_only" to false, "remove_after" to 0)
@@ -144,6 +181,56 @@ class ListsTest : CarSeat() {
         }
         Finch.act("mark_played", "id" to "owls", "played" to true)
         assertEquals("dusk", offered())
+    }
+
+    /** What's done leaves the player, and doesn't come back when Finch is opened again. */
+    @Test
+    fun aFinishedEpisodeLeavesThePlayer() = runBlocking {
+        val shown = { PlayerLink.now.value.media }
+        val open = suspend { test.runOnMainSync { PlayerLink.connect(context) }; PlayerLink.offerLastWhenReady() }
+        val leave = { test.runOnMainSync { PlayerLink.disconnect() } }
+        Finch.act("clear_queue")
+        try {
+            // It ends while Finch is on the screen.
+            open()
+            car.transportControls.playFromMediaId("ep:short", null)
+            until("it shows") { shown() == "ep:short" && playing }
+            until("an empty player", 20) { shown() == "" }
+            assertTrue(episode2("short").played)
+            leave(); open(); delay(1500)
+            assertEquals("", shown())
+
+            // It ends while Finch is out of sight.
+            car.transportControls.playFromMediaId("ep:short", null)
+            until("it shows again") { shown() == "ep:short" && playing }
+            leave()
+            wait("the end") { episode2("short").played && !playing }
+            delay(500)
+            assertEquals("ep:short", shown())
+            open()
+            until("an empty player on return") { shown() == "" }
+            delay(1000)
+            assertEquals("", shown())
+
+            // One left partway still waits there, until it's marked as played.
+            car.transportControls.playFromMediaId("ep:owls", null)
+            until("owls") { shown() == "ep:owls" && playing }
+            car.transportControls.pause()
+            until("a pause") { !PlayerLink.now.value.wantsToPlay }
+            leave(); open(); delay(1000)
+            assertEquals("ep:owls", shown())
+            Act.played(episode2("owls"), true)
+            until("an empty player once marked") { shown() == "" }
+
+            // One taken out by hand doesn't come back either.
+            car.transportControls.playFromMediaId("ep:dusk", null)
+            until("dusk") { shown() == "ep:dusk" && playing }
+            test.runOnMainSync { PlayerLink.dismiss() }
+            until("an empty player once dismissed") { shown() == "" }
+            wait("nothing left off") { Finch.ask("last").toString() == "null" }
+        } finally {
+            leave()
+        }
     }
 
     private suspend fun episode2(id: String) = Finch.get<Episode>("episode", "id" to id)

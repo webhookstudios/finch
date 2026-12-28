@@ -160,6 +160,7 @@ object Act {
 
     fun undoable(what: String, method: String, vararg args: Pair<String, Any?>) = doing {
         val before: JsonElement = Finch.act(method, *args)
+        PlayerLink.closeIfDone()
         say(what, "Undo") { Finch.act("restore", "before" to before) }
         Jobs.tidySoon()
     }

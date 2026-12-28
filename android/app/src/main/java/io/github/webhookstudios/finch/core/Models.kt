@@ -111,6 +111,27 @@ data class Radio(val favorites: List<Station> = emptyList(), val recent: List<St
 @Serializable
 data class Downloaded(val episodes: List<Episode> = emptyList(), val bytes: Long = 0)
 
+fun List<Show>.sorted(by: String): List<Show> {
+    val names = sortedBy { it.title.lowercase() }
+    return when (by) {
+        "za" -> names.reversed()
+        "recent" -> names.sortedByDescending { it.newest }
+        "left" -> names.sortedByDescending { it.left }
+        else -> names
+    }
+}
+
+/** The show an episode belongs to, also when there's no subscription to it. */
+private val Episode.from get() = feed.ifEmpty { show }
+
+/** Downloads gathered into their shows, for the phone's tiles and the car's. */
+fun List<Episode>.byShow(sort: String): List<Show> = groupBy { it.from }.map { (feed, e) ->
+    Show(feed, e[0].show, image = e[0].show_image, episodes = e.size, left = e.count { !it.played }, newest = e.maxOf { it.date })
+}.sorted(sort)
+
+/** One of those shows' episodes, newest first. */
+fun List<Episode>.ofShow(feed: String): List<Episode> = filter { it.from == feed }.sortedByDescending { it.date }
+
 @Serializable
 data class Playlist(
     val id: String,

@@ -2,14 +2,19 @@ package io.github.webhookstudios.finch.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -40,28 +46,40 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.webhookstudios.finch.R
 import io.github.webhookstudios.finch.core.Episode
@@ -73,6 +91,7 @@ import io.github.webhookstudios.finch.play.clock
 import io.github.webhookstudios.finch.play.day
 import io.github.webhookstudios.finch.play.megabytes
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What's playing, with its cover and show, from the library. */
 @Composable
@@ -82,7 +101,7 @@ private fun rememberPlaying(now: Now): Playable? = if (!now.active) null else re
 fun MiniPlayer(now: Now, drag: Modifier, onOpen: () -> Unit) {
     val x = rememberPlaying(now)
     val length = if (now.duration > 0) now.duration else (x?.duration ?: 0) * 1000
-    Column(Modifier.fillMaxWidth().then(drag).clickable(onClickLabel = "Open player", onClick = onOpen)) {
+    SwipeAway(now.media, drag) { Column(Modifier.fillMaxWidth().background(sedge.bar).clickable(onClickLabel = "Open player", onClick = onOpen)) {
         if (!now.live) Bar(if (length > 0) rememberPosition().value.toFloat() / length else 0f, Modifier.fillMaxWidth().height(2.dp)) else Box(Modifier.fillMaxWidth().height(2.dp).background(sedge.soft))
         Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(x?.image.orEmpty(), if (now.live) x?.title ?: now.station else x?.show ?: now.artist, Modifier.size(46.dp), round = 9.dp, letter = 20, logo = now.live)
@@ -98,6 +117,56 @@ fun MiniPlayer(now: Now, drag: Modifier, onOpen: () -> Unit) {
             if (!now.live) SkipButton(rememberSettings().skip_forward, back = false, size = 48.dp) { PlayerLink.forward() }
             else GlyphButton(R.drawable.ph_x, "Stop", size = 20.dp, tint = sedge.muted) { PlayerLink.stop() }
         }
+    } }
+}
+
+/** How much of the bar's width a swipe has to cover. */
+private const val FAR = 0.45f
+
+/**
+ * Takes what's in the player out of it with a long swipe to the left. Only how far it was pulled
+ * counts, never how fast, so a brush or a flick springs back.
+ */
+@Composable
+private fun SwipeAway(media: String, drag: Modifier, content: @Composable () -> Unit) {
+    var width by remember { mutableIntStateOf(0) }
+    val slid = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val touch = LocalHapticFeedback.current
+    val far by remember { derivedStateOf { width > 0 && -slid.value >= width * FAR } }
+    LaunchedEffect(media) { if (media.isNotEmpty()) slid.snapTo(0f) }
+    LaunchedEffect(far) { if (far) touch.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) }
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }.then(drag)
+            .draggable(
+                rememberDraggableState { by ->
+                    scope.launch { slid.snapTo((slid.value + by).coerceIn(-width.toFloat(), 0f)) }
+                },
+                Orientation.Horizontal,
+                onDragStopped = {
+                    if (far) {
+                        slid.animateTo(-width.toFloat(), tween(160))
+                        PlayerLink.dismiss()
+                    } else slid.animateTo(0f, spring(dampingRatio = 0.8f))
+                },
+            )
+            .semantics { customActions = listOf(CustomAccessibilityAction("Remove from the player") { PlayerLink.dismiss(); true }) },
+    ) {
+        if (slid.value < 0f) {
+            // Redder the further it's pulled, and fully red exactly when letting go removes it.
+            val pull = if (width > 0) (-slid.value / (width * FAR)).coerceIn(0f, 1f) else 0f
+            // The theme's own is a pale pink in the dark.
+            val red = Color(0xFFB3261E)
+            val ink = lerp(sedge.muted, Color.White, pull)
+            Row(
+                Modifier.matchParentSize().background(if (far) red else lerp(sedge.soft, red, pull * 0.8f)).padding(end = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (far) Text("Let go to remove", style = MaterialTheme.typography.labelLarge, color = ink)
+                Glyph(R.drawable.ph_x, null, Modifier.scale(0.8f + 0.3f * pull), size = 20.dp, tint = ink)
+            }
+        }
+        Box(Modifier.offset { IntOffset(slid.value.toInt(), 0) }) { content() }
     }
 }
 
